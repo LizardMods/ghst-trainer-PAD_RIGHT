@@ -56,6 +56,7 @@ use crate::mem;
 use crate::place;
 
 mod character;
+mod character_swap;
 mod fixes;
 mod ground;
 mod more;
@@ -112,8 +113,9 @@ pub enum Request {
     Info,
     /// One of VIper's rows ([`viper`]), on or off for a toggle.
     Viper(viper::Feat, bool),
-    /// `None` is "Yourself".
-    Character(Option<u64>),
+    /// A Character row ([`character_swap::Swap`]): the other lead, the nearest person, a ped of a model, or
+    /// back to yourself.
+    Character(character_swap::Swap),
     /// A formerly dimmed VIper row ([`viper_port`]).
     Port(viper_port::Extra, Value),
     /// A v0.4.0 row done with natives ([`more`]).
@@ -869,7 +871,7 @@ impl Game {
             Request::Info => Ok(unsafe { self.info(frame) }),
             // SAFETY: forwarded from this function's contract.
             Request::Viper(feat, on) => unsafe { self.viper(feat, on) },
-            Request::Character(hash) => unsafe { self.start_character(hash, frame) },
+            Request::Character(what) => unsafe { self.swap(what, frame) },
             Request::Port(extra, value) => unsafe { self.do_extra(extra, value, frame) },
             Request::More(m, value) => unsafe { self.more(m, value) },
             Request::Heal => unsafe { self.heal(frame) },
@@ -1113,8 +1115,8 @@ impl Game {
         if viper_port::keep_due(frame) || viper_port::busy() {
             unsafe { self.keep_port(frame) };
         }
-        if character::busy() {
-            let _ = unsafe { self.keep_character(frame) };
+        if character_swap::busy() {
+            let _ = unsafe { self.keep_swap(frame) };
         }
         if ground::busy() {
             // SAFETY: forwarded from this function's contract.
@@ -1161,7 +1163,7 @@ fn work_waits(frame: u64) -> bool {
         || viper::keep_due(frame)
         || viper_port::keep_due(frame)
         || viper_port::busy()
-        || ground::busy() || character::busy()
+        || ground::busy() || character_swap::busy()
 }
 
 /// How many of the title's updates apart god mode is given to the player again while it is on.
@@ -1300,6 +1302,7 @@ fn since_attach() -> u64 {
 fn ours(id: &str) -> bool {
     id.starts_with(MODEL_PREFIX)
         || id.starts_with("ped.")
+        || id.starts_with("swap.")
         || id == "weapons.pickup"
         || viper::feat(id).is_some()
         || viper_port::feat(id).is_some()
@@ -1389,9 +1392,9 @@ fn available(id: &str) -> Option<Result<(), String>> {
         id if id.starts_with(MODEL_PREFIX) => game
             .ready(&[Site::CheatTable, Site::PlayerPed], true)
             .and_then(|()| game.spawn_function().map(|_| ())),
-        id if id == "ped.yourself" || id.starts_with("ped.") => game
+        id if id == "ped.yourself" || id.starts_with("ped.") || id.starts_with("swap.") => game
             .ready(&[], true)
-            .and_then(|()| character::missing(game).map_or(Ok(()), Err)),
+            .and_then(|()| character_swap::missing(game, id).map_or(Ok(()), Err)),
         "weapons.pickup" => game.ready(&[], true),
         "player.wanted" | "player.clear_wanted" | "player.never_wanted" => game.wanted_ready(),
         "time.hour" | "time.forward" | "time.back" | "time.system" => {
@@ -1584,14 +1587,22 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
                     }
                 )))
             }),
+        ("swap.lead", _) => asked(
+            Request::Character(character_swap::Swap::Lead),
+            "Asked to switch to the other lead (Jason or Lucia).".into(),
+        ),
+        ("swap.nearest", _) => asked(
+            Request::Character(character_swap::Swap::Nearest),
+            "Asked to play as the nearest person.".into(),
+        ),
         ("ped.yourself", _) => asked(
-            Request::Character(None),
+            Request::Character(character_swap::Swap::Back),
             "Asked to switch back to your own character.".into(),
         ),
         (id, _) if ped_hash(id).is_some() => {
             let hash = ped_hash(id).unwrap();
             asked(
-                Request::Character(Some(hash)),
+                Request::Character(character_swap::Swap::Model(hash)),
                 format!(
                     "Asked to play as {}.",
                     leonida_menu::peds::ped_of(hash)

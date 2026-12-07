@@ -73,11 +73,39 @@ and its Mods page has an "Open mods folder" button for each. The original CNF (g
 
 Not tried in the game under LARP yet.
 
-On the **original CNF** (`%LOCALAPPDATA%\CNF-Larp`) there is no mods folder loader, so a DLL put in its `mods` folder
-is not loaded. worldsmith by worldsmithh gets its trainer in there with a separate injector
-(`tools/cnf-larp-inject.cmd` / `.ps1`): it waits for `larp.exe`, then loads its DLL into that process with a remote
-thread calling `LoadLibraryW`. GHST has no such injector. If you are on the original CNF, the options are the community
-LARP build (which has the mods loader) or adding an injector later.
+#### Original CNF (`%LOCALAPPDATA%\CNF-Larp`): use the injector
+
+The original CNF has no mods folder loader, so a DLL put in a `mods` folder there is not loaded. v0.4.9 adds an
+injector for it, `ghst-inject.cmd` with `ghst-inject.ps1`, made the way worldsmith by worldsmithh's Trainer VI
+loads there (`tools/cnf-larp-inject.cmd` / `.ps1`): it waits for `larp.exe`, then loads `ghst-trainer.dll` into
+that process with a remote thread calling `LoadLibraryW`. Re-implemented; no worldsmith code is copied.
+
+1. Make a folder for GHST anywhere, for example `%LOCALAPPDATA%\CNF-Larp\ghst\`, and put `ghst-trainer.dll`,
+   `ghst-inject.cmd`, `ghst-inject.ps1` (and `ghst-trainer.ini` if you use one) in it.
+2. Start the game through Americas Launcher as usual.
+3. Double-click `ghst-inject.cmd`. It says `GHST: waiting for larp.exe ...` if the game is not running yet, and
+   `GHST: loaded ...\ghst-trainer.dll into larp.exe (<pid>).` when it is in. You can also start the injector
+   first; it waits for the game.
+   - Another launcher's process: `ghst-inject.cmd victory` (or `darner`). With the default `larp`, it also
+     takes `victory.exe` or `darner.exe` if those start instead.
+4. `ghst-trainer.log` beside the DLL starts with `ghst-trainer <version> loaded from <folder> into larp.exe (LARP (CNF): ...)`.
+   Then look for `init: chose larp-image-... (LARP's copy) as the game's image ... hooked its call ...` and
+   `init: ready: the game rows work now`.
+   Press F4 in the game for the menu.
+
+The injector's other messages:
+
+- `ghst-trainer.dll is already loaded in the game`: nothing was loaded again.
+- `Windows refused access to the game process (error 5)`: the game runs as administrator; right-click
+  `ghst-inject.cmd` and choose "Run as administrator".
+- `is not a 64-bit DLL`: not the release's `ghst-trainer.dll`.
+- `gave up: larp.exe did not start within N s`: only with `-Timeout N`.
+
+Run it again after each game start. If GHST is loaded twice into the same game (for example from a mods folder and
+by the injector), the second copy writes `another copy of ghst-trainer is already loaded in this process ...` to
+its log and does nothing, so the title is hooked only once.
+
+The injector uses only Windows' own functions. It downloads nothing and sends nothing.
 
 **Uninstall:** delete `ghst-trainer.dll` (and `ghst-trainer.ini`, `ghst-trainer.log` if there) from the mods
 folder. Nothing else is changed: no game files, no settings and no VIctory files.
@@ -128,7 +156,7 @@ Nine icon tabs (Pixel's Afterimage layout): **Player**, **Character**, **Weapons
 
 | Page | Rows |
 |---|---|
-| Player | Heal, God mode, Infinite ammo, Infinite stamina, Fast run, four proofs, No ragdoll, Wanted level (0-6), Clear wanted level, Never wanted; **Character** (any of 860 peds, type to filter; Jason, Lucia, Mandy and Yourself first); Relationship status and Criminal status (1-4, or leave them to the story). v0.4.0: Invisible, Police ignore you, Everyone ignores you, Super jump, Noclip, Freeze in place, Breathe underwater, Refill vitals and armour, Explosive bullets, One-shot kills; **Attributes** (Lucia's and Jason's Health, Stamina, Melee, Focus ranks); **Money (ONLINE/RISKY)**, off unless the ini allows it (Amount, Add money, Set cash past $20,000, and from v0.4.9 **No wallet limit**, worldsmith by worldsmithh's way of lifting the $20,000 wallet limit) |
+| Player | Heal, God mode, Infinite ammo, Infinite stamina, Fast run, four proofs, No ragdoll, Wanted level (0-6), Clear wanted level, Never wanted; **Character** (any of 860 peds, type to filter; from v0.4.9: Switch Jason / Lucia, Play as nearest person, Yourself, then Jason, Lucia, Mandy, Vicki); Relationship status and Criminal status (1-4, or leave them to the story). v0.4.0: Invisible, Police ignore you, Everyone ignores you, Super jump, Noclip, Freeze in place, Breathe underwater, Refill vitals and armour, Explosive bullets, One-shot kills; **Attributes** (Lucia's and Jason's Health, Stamina, Melee, Focus ranks); **Money (ONLINE/RISKY)**, off unless the ini allows it (Amount, Add money, Set cash past $20,000, and from v0.4.9 **No wallet limit**, worldsmith by worldsmithh's way of lifting the $20,000 wallet limit) |
 | Vehicles | Current vehicle: Repair & clean, **Flip upright**, Boost, Invincible vehicle, Engine, More power, **More vehicle options** (v0.4.0: fix tyres, bulletproof tyres, auto-repair, invisible, seatbelt, doors open/shut/lock/unlock, **Clean spawned cars** (on by default: spawned cars come out not stolen, owned, unlocked, tracker part removed), **Remove tracker**, **Register vehicle** (readies the car for Paint & Spray), lights, windows, jump, instant stop, power 1-50x, top speed limit, dirt, get in the nearest, explode, **NOS** (hold Left Shift; strength 1-10), **JUGGERNAUT** (strength 1-10), **Customize**: nitrous; Max all, Wheels, colours, random/stock, tint, Neon front/sides/rear, Neon colour and Light colour are dimmed, see below); then land models (type to filter). Boats and Aircraft are their own tabs. |
 | Weapons | **Give as pickups** toggle (kept in `ghst-trainer.ini`), Give loadout (F6), v0.4.0's four cheat weapon sets (basic, gunslinger, heavy, stealth), then 57 weapons by group (type to filter) |
 | Teleport | Teleport to waypoint, save / load / forward 10 m; v0.4.0: forward 50 m, up / down 10 m, into the nearest vehicle, to / bring the other protagonist, two more save slots |
@@ -149,7 +177,9 @@ rows. v0.4.5 adds: God mode (orange), Set cash and the four neon rows (green; Se
 Light colour (red and grey), Add money, Amount and Stars (orange). v0.4.6 adds: Traffic and people (green and orange);
 Traffic density (green and orange); Pedestrian density, No NPCs, JUGGERNAUT and JUGGERNAUT strength (orange). v0.4.7
 adds: Clean spawned cars, Remove tracker and Register vehicle (green and orange). v0.4.8 adds: the 14 model rows
-moved to the Boats and Aircraft tabs (orange). Nothing else about the look changed.
+moved to the Boats and Aircraft tabs (orange). v0.4.9 adds: No wallet limit (green and orange); the Character rows
+Switch Jason / Lucia, Play as nearest person, Yourself and the ped rows (green and orange). Nothing else about the
+look changed.
 
 Every row is done by the game's own code, on the game's own thread, in one of three ways:
 
@@ -317,11 +347,20 @@ same states (wanted level, invincibility, vehicle states) every frame, so they f
   (read over HID), the d-pad, A and B still reach the game while the menu is open.
 - While the menu is open, VIctory's own F1 and F3 menus don't get the arrow keys either (press F1 to close GHST's
   menu first).
-- Character swap is on foot only. It requests the model and waits up to about 5 s; if the model does not load, the
-  menu says so and nothing is changed. "Yourself" is the model recorded on the first successful swap in that run
-  (not a saved outfit). VIper's spawn-a-ped-and-`CHANGE_PLAYER_PED` path is not used: the param block for
-  `CREATE_PED_FROM_PARAMS` (used for companions). The game's `SET_PLAYER_MODEL` is used instead so a failed
-  swap cannot leave a second ped in the world.
+- Character is on foot only, and not while a character switch is going on or the screen is faded out. From v0.4.9
+  the player takes over another ped with `CHANGE_PLAYER_TO_PED`, the way worldsmith by worldsmithh's Trainer VI
+  switches characters (`core/src/swap.rs`), instead of changing the model with `SET_PLAYER_MODEL`:
+  - **Switch Jason / Lucia** takes over the partner the game keeps (`GET_PARTNER_CHARACTER_HASH`,
+    `VI_GET_PERSISTENT_CHARACTER`, `_GET_PERSCHAR_PED_INDEX`). Pressing it again goes back.
+  - **Play as nearest person** takes over the closest living person within 10 m who is not a story character.
+  - **Jason, Lucia, Mandy, Vicki** and every other ped in the list: a ped of that model is put beside you (GHST's
+    companion spawn, `CREATE_PED_FROM_PARAMS`), and you take it over. If the model does not load in about 5 s, the
+    menu says so and nothing is changed.
+  - **Yourself** goes back into the ped you were before the first swap, and removes a ped GHST made for you to
+    play as.
+  A ped GHST only knows as an engine object (one it made, or one in the ped pool) is turned into the 16-byte script
+  reference natives take by the title's own function for that (modpapi/scripthook-vi `vi_ecs.h:14`, 0x1402A6520),
+  found by its byte pattern. Re-implemented; no worldsmith code is copied. Not tried in the game yet.
 - "Give as pickups" adds the weapon as usual, then equips it and calls `DROP_PED_WEAPON`, so it lands at your feet
   (not a guaranteed point in front of you). `CREATE_PICKUP` is not used: its hashes are not known, and a wrong call
   can crash.
@@ -365,7 +404,7 @@ v0.3.1 paints Pixel's Afterimage look (`design/ui-v0.3.md`, `Theme::CURRENT`) an
 rows that were dimmed in v0.3.0: relationship, criminal, clear area, companion, prop, look-at, skip mission, skip
 checkpoint, and skip cutscene, from VIper's source with the 1.0.2.1 sites, failing safe (log and footer, no crash).
 Skip mission and skip checkpoint stay opt-in (`Allow mission script patches`, off by default). VIper's example
-trainer has no noclip or super-jump; those were not invented. Character still uses `SET_PLAYER_MODEL` (see Known
+trainer has no noclip or super-jump; those were not invented. From v0.4.9 Character takes over another ped with `CHANGE_PLAYER_TO_PED` (see Known
 risks). A Dots-font preview of the menu is at `design/ui-v0.3.1-preview.png` (Windows uses Segoe UI Black).
 
 v0.3.0 adds a Character page for any ped in the NativeDB list (searchable), a Weapons "Give as pickups" toggle

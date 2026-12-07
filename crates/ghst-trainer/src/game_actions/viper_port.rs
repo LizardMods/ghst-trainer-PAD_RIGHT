@@ -320,7 +320,7 @@ fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 impl Game {
-    fn local_ped(&self) -> Result<usize, String> {
+    pub(super) fn local_ped(&self) -> Result<usize, String> {
         let at = self.eng(Engine::LocalPlayerPed)?;
         let ped = mem::read_u64(at).unwrap_or(0) as usize;
         plausible(ped)
@@ -347,7 +347,7 @@ impl Game {
         Some((-x).atan2(y))
     }
 
-    fn ahead_of(&self, ent: usize, metres: f32) -> Result<[f32; 3], String> {
+    pub(super) fn ahead_of(&self, ent: usize, metres: f32) -> Result<[f32; 3], String> {
         let at = self
             .position_of(ent)
             .ok_or("the player's position did not read")?;
@@ -368,7 +368,7 @@ impl Game {
         })
     }
 
-    fn pool_live(&self, site: Engine) -> Result<Vec<usize>, String> {
+    pub(super) fn pool_live(&self, site: Engine) -> Result<Vec<usize>, String> {
         let p = self.pool_ptr(site)?;
         let storage = mem::read_u64(p + eng::pool::STORAGE).unwrap_or(0) as usize;
         let stride = read_u32(p + eng::pool::STRIDE).unwrap_or(0) as usize;
@@ -390,7 +390,7 @@ impl Game {
         Ok(out)
     }
 
-    fn lookup_model(&self, hash: u64) -> Result<(u32, u8), String> {
+    pub(super) fn lookup_model(&self, hash: u64) -> Result<(u32, u8), String> {
         let at = self.eng(Engine::GetArchetypeFromHash)?;
         let mut id = archetype::INVALID_MODEL_ID;
         // SAFETY: the game's function at a site checked by its bytes.
@@ -1016,7 +1016,7 @@ impl Game {
         best.map(|(e, _)| e)
     }
 
-    unsafe fn create_ped(
+    pub(super) unsafe fn create_ped(
         &self,
         model_id: u32,
         at: [f32; 3],

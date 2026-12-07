@@ -122,9 +122,12 @@ pub enum Engine {
     ReadLockEnter,
     /// `void ReadLock_Leave(Lock*)`.
     ReadLockLeave,
+    /// `void Entity_MakeScriptRef(CEntity* obj, ScriptRef* out, int cells)` (2 cells): the 16-byte script reference
+    /// natives take for an engine object (modpapi/scripthook-vi `src/games/gta6/vi_ecs.h:14`, 0x1402A6520).
+    EntityMakeRef,
 }
 
-pub const ENGINE: usize = Engine::ReadLockLeave as usize + 1;
+pub const ENGINE: usize = Engine::EntityMakeRef as usize + 1;
 
 /// Where the hooked call is: 12 bytes before the cheat input function (`call +7; mov al, 1; add rsp, 28h; ret`).
 pub const HOOK_CALL_BEFORE_PAD_INPUT: usize = 12;
@@ -636,6 +639,15 @@ pub const ENGINE_SITES: [EngineSite; ENGINE] = [
         0x002C_59F0,
         "41 57 41 56 56 57 55 53 48 83 EC 28 48 8B 79 18 65 48 8B 04 25 58 00 00",
         "41 57 41 56 56 57 55 53 48 83 EC 28 48 8B 79 18 65 48 8B 04 25 58 00 00",
+    ),
+    // Not VIper's: the pattern is modpapi/scripthook-vi's for 0x1402A6520 (`src/games/gta6/gta6_profile.cpp:283`),
+    // with its two jump displacements as `??`. The "bytes" have 00 there, so the site is taken by the pattern.
+    site(
+        Engine::EntityMakeRef,
+        "ENTITY_MAKE_SCRIPT_REF",
+        0x002A_6520,
+        "41 56 56 57 53 48 83 EC 38 C5 F8 57 C0 48 89 D6 48 89 CF C5 F8 29 44 24 20 41 83 F8 02 74 00 41 83 F8 01 75 00 48 89 F9 E8",
+        "41 56 56 57 53 48 83 EC 38 C5 F8 57 C0 48 89 D6 48 89 CF C5 F8 29 44 24 20 41 83 F8 02 74 ?? 41 83 F8 01 75 ?? 48 89 F9 E8",
     ),
 ];
 

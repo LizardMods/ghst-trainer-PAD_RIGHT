@@ -9,6 +9,7 @@
 pub const JASON: u64 = 0xFBF1_DAE4_1545_B75D; // player_story000_01
 pub const LUCIA: u64 = 0x6B13_B6B4_3F95_9856; // player_story000_00
 pub const MANDY: u64 = 0x9546_0BFD_B390_7738; // cs_mandy
+pub const VICKI: u64 = 0x6307_3D1E_E4A0_783A; // cs_vicki
 
 /// A ped the Character page can switch to: the name shown, the model name (for search), the model hash.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -884,7 +885,12 @@ pub static PEDS: [PedModel; 860] = [
 ];
 
 /// The pinned rows: Jason, Lucia, Mandy (VIper's three), then every model.
-pub const PINNED: [(&str, u64); 3] = [("Jason", JASON), ("Lucia", LUCIA), ("Mandy", MANDY)];
+pub const PINNED: [(&str, u64); 4] = [
+    ("Jason", JASON),
+    ("Lucia", LUCIA),
+    ("Mandy", MANDY),
+    ("Vicki", VICKI),
+];
 
 /// A model hash's catalog row, if it is one of [`PEDS`].
 pub fn ped_of(hash: u64) -> Option<PedModel> {

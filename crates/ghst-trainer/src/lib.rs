@@ -26,6 +26,8 @@ pub mod log;
 mod mem;
 pub mod overlay;
 pub mod place;
+#[cfg(windows)]
+mod single;
 pub mod vehicles;
 
 #[cfg(windows)]
@@ -110,6 +112,12 @@ mod dll {
             dir.display(),
             hook::host_loader(&host)
         ));
+        if !crate::single::claim() {
+            log(
+                "another copy of ghst-trainer is already loaded in this process (for example from a mods folder and from ghst-inject.cmd): this copy does nothing",
+            );
+            return;
+        }
         if !leonida_menu::enabled() {
             log("VICTORY_TRAINER=0: off; nothing of the title or of VIctory is changed");
             return;
