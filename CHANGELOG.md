@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.4.9 (not released)
+
+From acedeeno: on the LARP (CNF) build through Americas Launcher, the mod menu did not show up.
+
+- **LARP (CNF) support.** LARP maps its copy of the game as `larp-image-<16 hex>.dll`
+  (`crates/larp-loader/src/prepare.rs`, `PreparedImage::file_name`). GHST only knew `darner-image-*` and
+  `victory-image-*`, so under LARP it never found the game and every game row stayed at
+  `Not yet (step 1 of 4, the game's image)`. `larp-image-*` is now recognised too, and the log's first line names
+  LARP when the host program is `larp.exe`. Darner and VIctory are unchanged.
+- **New row: Player > Money > No wallet limit (RISKY)** (green and orange). The way worldsmith by worldsmithh lifts
+  the cash limit (`core/src/wallet.rs`): the cash item's definition has a table of 16-byte limit entries, and the
+  wallet slot `0xF8248DC6` holds $20,000. GHST finds that entry through the cash item it already locates for Set
+  cash (no new fixed addresses), checks it holds $20,000, and writes `0x7FFFFFFF`; off puts $20,000 back. Any other
+  value is left alone. Add money uses the raised limit while the row is on, so it no longer stops at $20,000 on
+  GHST's side. Whether the game's own reward then goes past $20,000 is not known yet. Same `money = yes` switch;
+  `no wallet limit` lines in the log.
+
 ## v0.4.8
 
 Includes everything from v0.4.7, which was never released (the tag v0.4.7 stays as it is).

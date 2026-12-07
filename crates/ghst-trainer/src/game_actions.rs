@@ -126,6 +126,8 @@ pub enum Request {
     Money(u32),
     /// Player > Money > Set cash: the cash item's amount written ([`risky`]); off unless the ini allows it.
     SetCash(u32),
+    /// Player > Money > No wallet limit: the cash definition's wallet limit lifted or put back ([`risky`]).
+    WalletLimit(bool),
 }
 
 /// The title's functions, each at the address its pattern gave.
@@ -873,6 +875,7 @@ impl Game {
             Request::Heal => unsafe { self.heal(frame) },
             Request::Money(amount) => unsafe { self.start_money(amount, frame) },
             Request::SetCash(amount) => unsafe { self.set_cash(amount, frame) },
+            Request::WalletLimit(on) => unsafe { self.set_wallet_limit(on, frame) },
         }
     }
 
@@ -1048,6 +1051,7 @@ impl Game {
                             | Request::Wanted(_)
                             | Request::Money(_)
                             | Request::SetCash(_)
+                            | Request::WalletLimit(_)
                     ) || viper::is_waypoint(&request)
                     {
                         knobs::notify(why, true);
@@ -1500,6 +1504,13 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
                 ask(Request::Money(amount));
                 Some(format!(
                     "Money (ONLINE/RISKY): ${amount} asked for; every step is in ghst-trainer.log."
+                ))
+            }
+            Some(risky::Ask::Limit(on)) => {
+                ask(Request::WalletLimit(on));
+                Some(format!(
+                    "No wallet limit {}: asked the game; every step is in ghst-trainer.log.",
+                    if on { "on" } else { "off" }
                 ))
             }
             Some(risky::Ask::Write(amount)) => {

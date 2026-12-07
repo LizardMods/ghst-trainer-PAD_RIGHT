@@ -154,7 +154,7 @@ impl Init {
         Some(match &self.stage {
             Stage::Ready => return None,
             Stage::Waiting if self.not_the_game.is_empty() => format!(
-                "Not yet (step 1 of 4, the game's image): no darner-image-*.dll or victory-image-*.dll among the {} modules loaded ({secs} s since GHST loaded; looked again every {} s). Started by Darner or VIctory? See ghst-trainer.log.",
+                "Not yet (step 1 of 4, the game's image): no darner-image-*.dll, victory-image-*.dll or larp-image-*.dll among the {} modules loaded ({secs} s since GHST loaded; looked again every {} s). Started by Darner, VIctory or LARP/CNF? See ghst-trainer.log.",
                 self.modules_seen,
                 LOOK_EVERY_MS / 1000
             ),
@@ -199,7 +199,7 @@ mod tests {
         i.saw_modules(87);
         let why = i.reason(65_000).unwrap();
         assert!(
-            why.starts_with("Not yet (step 1 of 4, the game's image): no darner-image-*.dll or victory-image-*.dll among the 87 modules loaded (65 s"),
+            why.starts_with("Not yet (step 1 of 4, the game's image): no darner-image-*.dll, victory-image-*.dll or larp-image-*.dll among the 87 modules loaded (65 s"),
             "{why}"
         );
     }

@@ -45,6 +45,40 @@ recognises Darner's copy of the game (`darner-image-*.dll`) as well as VIctory's
 Checked against Darner v2026.12.01.02's source code, but GHST v0.4.1 has **not been tried in the game under Darner** yet. If a row says `Not yet (step N of 4, ...)`, send
 `ghst-trainer.log` with it: the step shows how far GHST got.
 
+### Using GHST with LARP (CNF), through Americas Launcher or on its own
+
+The community LARP builds (LarpCity, github.com/larpcity/larp, v1.2.3 and v1.2.4) load every `.dll` and `.asi` in
+three folders at start (`apps/larp/src/mods.rs`, `load_mods`):
+
+- `<Larp folder>\mods`, the folder with `series-x.cmd` and `bin\larp.exe` in it;
+- `<Larp folder>\bin\mods`;
+- `%LOCALAPPDATA%\larp\mods`.
+
+They do **not** read `%LOCALAPPDATA%\darner\mods` or `%LOCALAPPDATA%\victory\mods`.
+
+Americas Launcher installs the community LARP into `%LOCALAPPDATA%\CNF-Larp-Community` (AMD: `%LOCALAPPDATA%\CNF-Larp-AMD`),
+and its Mods page has an "Open mods folder" button for each. The original CNF (git.gtahub.st/recklessfish/CNF-Larp,
+`%LOCALAPPDATA%\CNF-Larp`) has no mods loader in its source, and Americas Launcher says its mods do not work yet.
+
+1. Put `ghst-trainer.dll` (and `ghst-trainer.ini` if you use one) in `<Larp folder>\mods`. With Americas Launcher's
+   community LARP that is `%LOCALAPPDATA%\CNF-Larp-Community\mods`. Remove any copy from the old Darner or VIctory
+   mods folder, so only one copy runs.
+2. Make sure `LARP_NO_MODS` is not set to `1`.
+3. Start the game. LARP's console output (Americas Launcher's CNF log, or `logs\larp-*.log`) should say
+   `Mod ghst-trainer loaded (...)`.
+4. `ghst-trainer.log` beside the DLL starts with `ghst-trainer <version> loaded from <folder> into larp.exe (LARP (CNF): ...)`.
+   From v0.4.9 GHST recognises LARP's copy of the game (`larp-image-*.dll`, in `<Larp folder>\cache\images` or
+   `%LOCALAPPDATA%\larp\cache\images`) the way it recognises Darner's and VIctory's, and the `init:` line that
+   finds it says `mapped by LARP`.
+
+Not tried in the game under LARP yet.
+
+On the **original CNF** (`%LOCALAPPDATA%\CNF-Larp`) there is no mods folder loader, so a DLL put in its `mods` folder
+is not loaded. worldsmith by worldsmithh gets its trainer in there with a separate injector
+(`tools/cnf-larp-inject.cmd` / `.ps1`): it waits for `larp.exe`, then loads its DLL into that process with a remote
+thread calling `LoadLibraryW`. GHST has no such injector. If you are on the original CNF, the options are the community
+LARP build (which has the mods loader) or adding an injector later.
+
 **Uninstall:** delete `ghst-trainer.dll` (and `ghst-trainer.ini`, `ghst-trainer.log` if there) from the mods
 folder. Nothing else is changed: no game files, no settings and no VIctory files.
 
@@ -94,7 +128,7 @@ Nine icon tabs (Pixel's Afterimage layout): **Player**, **Character**, **Weapons
 
 | Page | Rows |
 |---|---|
-| Player | Heal, God mode, Infinite ammo, Infinite stamina, Fast run, four proofs, No ragdoll, Wanted level (0-6), Clear wanted level, Never wanted; **Character** (any of 860 peds, type to filter; Jason, Lucia, Mandy and Yourself first); Relationship status and Criminal status (1-4, or leave them to the story). v0.4.0: Invisible, Police ignore you, Everyone ignores you, Super jump, Noclip, Freeze in place, Breathe underwater, Refill vitals and armour, Explosive bullets, One-shot kills; **Attributes** (Lucia's and Jason's Health, Stamina, Melee, Focus ranks); **Money (ONLINE/RISKY)**, off unless the ini allows it |
+| Player | Heal, God mode, Infinite ammo, Infinite stamina, Fast run, four proofs, No ragdoll, Wanted level (0-6), Clear wanted level, Never wanted; **Character** (any of 860 peds, type to filter; Jason, Lucia, Mandy and Yourself first); Relationship status and Criminal status (1-4, or leave them to the story). v0.4.0: Invisible, Police ignore you, Everyone ignores you, Super jump, Noclip, Freeze in place, Breathe underwater, Refill vitals and armour, Explosive bullets, One-shot kills; **Attributes** (Lucia's and Jason's Health, Stamina, Melee, Focus ranks); **Money (ONLINE/RISKY)**, off unless the ini allows it (Amount, Add money, Set cash past $20,000, and from v0.4.9 **No wallet limit**, worldsmith by worldsmithh's way of lifting the $20,000 wallet limit) |
 | Vehicles | Current vehicle: Repair & clean, **Flip upright**, Boost, Invincible vehicle, Engine, More power, **More vehicle options** (v0.4.0: fix tyres, bulletproof tyres, auto-repair, invisible, seatbelt, doors open/shut/lock/unlock, **Clean spawned cars** (on by default: spawned cars come out not stolen, owned, unlocked, tracker part removed), **Remove tracker**, **Register vehicle** (readies the car for Paint & Spray), lights, windows, jump, instant stop, power 1-50x, top speed limit, dirt, get in the nearest, explode, **NOS** (hold Left Shift; strength 1-10), **JUGGERNAUT** (strength 1-10), **Customize**: nitrous; Max all, Wheels, colours, random/stock, tint, Neon front/sides/rear, Neon colour and Light colour are dimmed, see below); then land models (type to filter). Boats and Aircraft are their own tabs. |
 | Weapons | **Give as pickups** toggle (kept in `ghst-trainer.ini`), Give loadout (F6), v0.4.0's four cheat weapon sets (basic, gunslinger, heavy, stealth), then 57 weapons by group (type to filter) |
 | Teleport | Teleport to waypoint, save / load / forward 10 m; v0.4.0: forward 50 m, up / down 10 m, into the nearest vehicle, to / bring the other protagonist, two more save slots |
@@ -143,7 +177,7 @@ VIper row as on or DIMMED with the reason, and every action you asked for. If so
 first.
 
 Start-up lines begin with `init:`. They cover:
-- each image the loader maps (`darner-image-*.dll` from Darner, `victory-image-*.dll` from VIctory) and which
+- each image the loader maps (`darner-image-*.dll` from Darner, `victory-image-*.dll` from VIctory, `larp-image-*.dll` from LARP/CNF) and which
   loader mapped it;
 - which image was chosen as the game, and why (it holds the game's cheat input function);
 - when the hook went in, each scan and its result;
@@ -154,7 +188,7 @@ Until the game rows are ready, each one names the step that is missing:
 
 | Step | Message |
 |---|---|
-| 1 | No `darner-image-*.dll` or `victory-image-*.dll` among the modules loaded yet |
+| 1 | No `darner-image-*.dll`, `victory-image-*.dll` or `larp-image-*.dll` among the modules loaded yet |
 | 2 | None of the loader's images holds the game's cheat input function |
 | 3 | Scanning for the game's code, or "scan failed: ..." with what was missing |
 | 4 | The game hasn't run its update through the hook yet (still loading) |
@@ -370,3 +404,5 @@ The DLL is `target/x86_64-pc-windows-msvc/release/ghst_trainer.dll`. Rename it t
 ## License
 
 GPL-3.0-or-later; see [LICENSE](LICENSE). See [NOTICE.md](NOTICE.md) and [THIRD_PARTY.md](THIRD_PARTY.md) for credits and what was copied from where.
+
+Credit: **worldsmith by worldsmithh** (<https://github.com/worldsmithh/WorldSmithTrainerVI>, GPL-3.0-or-later), for the No wallet limit method (v0.4.9). No worldsmith code is copied.

@@ -94,6 +94,15 @@ No code of VIctory is copied here. The trainer relies on how VIctory loads mods 
 `load_mods`), how it maps the title (`crates/victory-loader/src/windows.rs`, `victory-image-<hash>.dll`) and how it
 reads input (`crates/victory-hle/src/modules/gameinput.rs`).
 
+## worldsmith by worldsmithh (WorldSmithTrainerVI), GPL-3.0-or-later
+
+<https://github.com/worldsmithh/WorldSmithTrainerVI>, commit `ef4f3ca`. No worldsmith code is copied. From v0.4.9
+GHST uses one method of worldsmith's: its "No wallet limit" (`core/src/wallet.rs`), which finds the wallet slot
+`0xF8248DC6` in the cash item definition's table of 16-byte limit entries (table at `+0x40`, count at `+0x48`) and
+lifts the $20,000 there to `0x7FFFFFFF`. GHST re-wrote it in its own code, reaching the definition through the cash
+item it already finds for Set cash. worldsmith's `NOTICE.md` asks that any use of its methods credit
+"worldsmith by worldsmithh"; this section, the README and the file header of `crates/ghst-trainer/src/game_actions/risky/wallet.rs` do.
+
 ## What is not here
 
 No game files, keys, executables, addresses of a run or code of the title are in this repository. The title's

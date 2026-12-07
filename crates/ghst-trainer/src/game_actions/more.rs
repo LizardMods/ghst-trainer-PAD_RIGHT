@@ -848,7 +848,7 @@ impl Game {
             self.call(N::SET_VEHICLE_IS_STOLEN, &[v[0], v[1], 0])?;
             self.call(N::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER, &[v[0], v[1], 1])?;
             self.call(N::SET_VEHICLE_DOORS_LOCKED, &[v[0], v[1], 1])?;
-            let mut removed = vec![nat::TRACKER_PART];
+            let mut removed = vec![nat::TRACKER_PART, nat::ADVANCED_TRACKER];
             if let Some(part) = before.tracker.filter(|p| looks_like_part(*p)) {
                 removed.insert(0, part);
             }
