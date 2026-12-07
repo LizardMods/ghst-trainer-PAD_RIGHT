@@ -208,7 +208,12 @@ fn vehicle_items<'a>(extra: impl Iterator<Item = &'a str>) -> Vec<Item> {
                 "Spawns a {label} ({model}) ahead of you, by the title's own vehicle spawn. Left and Right turn the page."
             ),
         });
-        items.push(Item::new(id, label, help, Kind::Action));
+        let mut item = Item::new(id, label, help, Kind::Action);
+        if MOVED_IN_V0_4_8.contains(&model.as_str()) {
+            // Moved to the Boats or Aircraft tab in v0.4.8: orange, needs testing in game.
+            item = item.new_test();
+        }
+        items.push(item);
         seen.push(model);
     };
     for model in extra {
@@ -219,6 +224,24 @@ fn vehicle_items<'a>(extra: impl Iterator<Item = &'a str>) -> Vec<Item> {
     }
     items
 }
+
+/// The 14 models moved out of the Vehicles tab in v0.4.8 (see [`crate::classes`]), starred orange there.
+const MOVED_IN_V0_4_8: [&str; 14] = [
+    "216cstreamer",
+    "blade500",
+    "clarion",
+    "crake",
+    "cretacean",
+    "dzy200",
+    "dzy80",
+    "flatdeck",
+    "fortune",
+    "hemming",
+    "nepa",
+    "rhode",
+    "tao",
+    "torlan",
+];
 
 /// Land vehicles, boats and aircraft, split from the full model list.
 fn by_class(items: Vec<Item>) -> (Vec<Item>, Vec<Item>, Vec<Item>) {
@@ -1200,6 +1223,66 @@ mod tests {
                 .collect::<std::collections::HashSet<_>>()
                 .len()
         );
+    }
+
+    #[test]
+    fn no_boat_helicopter_or_plane_is_left_in_the_vehicles_tab_and_each_is_in_its_own() {
+        use crate::classes::{AIRCRAFT, BOATS, Class, class_of};
+        use crate::model::Badge;
+        let p = pages();
+        let models = |page: usize| -> Vec<&str> {
+            p[page]
+                .items
+                .iter()
+                .filter(|i| i.id.starts_with(MODEL_PREFIX))
+                .map(|i| &i.id[MODEL_PREFIX.len()..])
+                .collect()
+        };
+        let (cars, boats, air) = (
+            models(VEHICLES_PAGE),
+            models(BOATS_PAGE),
+            models(AIRCRAFT_PAGE),
+        );
+        // What the game's category table says each of the 14 is (gta6master's export of it).
+        let moved_boats = [
+            "blade500",
+            "clarion",
+            "cretacean",
+            "flatdeck",
+            "fortune",
+            "hemming",
+            "nepa",
+            "rhode",
+            "tao",
+            "torlan",
+        ];
+        let moved_air = ["216cstreamer", "crake", "dzy200", "dzy80"];
+        for m in moved_boats {
+            assert!(boats.contains(&m), "{m} is not in the Boats tab");
+        }
+        for m in moved_air {
+            assert!(air.contains(&m), "{m} is not in the Aircraft tab");
+        }
+        assert!(!BOATS.is_empty() && !AIRCRAFT.is_empty());
+        for m in &cars {
+            assert_eq!(class_of(m), Class::Land, "{m} is in the Vehicles tab");
+        }
+        assert!(boats.iter().all(|m| class_of(m) == Class::Boat));
+        assert!(
+            air.iter()
+                .all(|m| matches!(class_of(m), Class::Aircraft { .. }))
+        );
+        assert_eq!(boats.len(), BOATS.len());
+        assert_eq!(air.len(), AIRCRAFT.len());
+        for m in MOVED_IN_V0_4_8 {
+            assert!(!cars.contains(&m), "{m} still in the Vehicles tab");
+            let item = p
+                .iter()
+                .flat_map(|p| p.items.iter())
+                .find(|i| i.id[MODEL_PREFIX.len()..] == *m)
+                .unwrap_or_else(|| panic!("{m} is in neither the Boats nor the Aircraft tab"));
+            assert!(item.badge.has(Badge::TEST), "{m} is not starred orange");
+        }
     }
 
     #[test]
