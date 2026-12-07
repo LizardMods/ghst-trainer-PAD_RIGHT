@@ -18,6 +18,9 @@
 //! The owner passed to the game's inventory functions is what gta6master's inventory getter (+0x2ede700) gives,
 //! the object Add money passes to the balance getter. KillianG passes the player's ped to the same getter and
 //! mirrors it here, so both are the object the getter reads (`+0x0c` id, `+0x10` storage).
+//!
+//! Player > Money > No wallet limit (from v0.4.9) follows the method of worldsmith by worldsmithh
+//! (WorldSmithTrainerVI, GPL-3.0-or-later, `core/src/wallet.rs`): see NOTICE.md. No worldsmith code is copied.
 
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, OnceLock};
@@ -27,7 +30,7 @@ use leonida_menu::knobs;
 use leonida_menu::peds;
 
 use super::super::Game;
-use super::{BUSY, CASH_CAP, CASH_CURRENCY, CASH_ITEM, missing};
+use super::{BUSY, CASH_CAP, CASH_CURRENCY, CASH_ITEM, NO_LIMIT, missing};
 use crate::log::line as log;
 use crate::mem;
 
@@ -248,6 +251,43 @@ struct Recheck {
 }
 static RECHECKING: Mutex<Option<Recheck>> = Mutex::new(None);
 
+/// The cash item definition's limits: a table of 16-byte entries at `+0x40`, their count (u16) at `+0x48`; an
+/// entry holds an i64 limit at `+0` and a slot hash at `+8`. The wallet slot (`0xF8248DC6`) holds $20,000, the
+/// cash the player can carry. Method and values: worldsmith by worldsmithh (`core/src/wallet.rs`,
+/// `core/src/build.rs`, GPL-3.0-or-later), which lifts that limit to `0x7FFFFFFF` for its "No wallet limit".
+const DEF_TABLE: usize = 0x40;
+const DEF_COUNT: usize = 0x48;
+const ENTRY: usize = 16;
+const ENTRY_SLOT: usize = 8;
+pub const WALLET_SLOT: u32 = 0xF824_8DC6;
+pub const STOCK_LIMIT: i64 = 20_000;
+pub const RAISED_LIMIT: i64 = 0x7FFF_FFFF;
+/// More entries than this is not the table.
+const MAX_ENTRIES: usize = 256;
+
+/// Where in `table` (16-byte entries) the entry of `slot` is, as a byte offset.
+pub fn find_entry(table: &[u8], slot: u32) -> Option<usize> {
+    table
+        .as_chunks::<ENTRY>()
+        .0
+        .iter()
+        .position(|e| u32::from_le_bytes(e[ENTRY_SLOT..ENTRY_SLOT + 4].try_into().unwrap()) == slot)
+        .map(|i| i * ENTRY)
+}
+
+/// What to write into the wallet limit entry to turn No wallet limit `on` or off; `None` when it already is.
+/// Only the stock $20,000 and the raised value are touched: any other value is left alone.
+pub fn limit_change(current: i64, on: bool) -> Result<Option<i64>, String> {
+    match (current, on) {
+        (STOCK_LIMIT, true) => Ok(Some(RAISED_LIMIT)),
+        (RAISED_LIMIT, false) => Ok(Some(STOCK_LIMIT)),
+        (RAISED_LIMIT, true) | (STOCK_LIMIT, false) => Ok(None),
+        (other, _) => Err(format!(
+            "the wallet limit entry holds {other}, neither ${STOCK_LIMIT} nor the raised value; left alone"
+        )),
+    }
+}
+
 /// The game's inplace callback: a 0x50-byte payload, then invoke, copy and destroy (KillianG `wallet.cpp:63-73`).
 #[repr(C, align(16))]
 struct GameCallback {
@@ -463,6 +503,96 @@ impl Game {
         )
     }
 
+    /// The wallet limit entry of the cash item `item`: its address and the i64 it holds.
+    fn wallet_limit_entry(&self, item: usize) -> Result<(usize, i64), String> {
+        let definition = mem::read_u64(item + ITEM_DEFINITION).unwrap_or(0) as usize;
+        if definition == 0
+            || super::super::read_u32(definition + DEFINITION_HASH) != Some(CASH_ITEM)
+        {
+            return Err("the cash item's definition does not read".into());
+        }
+        let table = mem::read_u64(definition + DEF_TABLE).unwrap_or(0) as usize;
+        let mut count = [0u8; 2];
+        if table < 0x10000 || !mem::read(definition + DEF_COUNT, &mut count) {
+            return Err("the cash definition's limit table does not read".into());
+        }
+        let count = usize::from(u16::from_le_bytes(count));
+        if count == 0 || count > MAX_ENTRIES {
+            return Err(format!(
+                "the cash definition's limit table has {count} entries, not 1 to {MAX_ENTRIES}"
+            ));
+        }
+        let bytes = mem::read_vec(table, count * ENTRY)
+            .ok_or("the cash definition's limit table is not readable")?;
+        let at = find_entry(&bytes, WALLET_SLOT)
+            .ok_or("the cash definition has no wallet limit entry (slot 0xf8248dc6)")?;
+        let current = i64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+        Ok((table + at, current))
+    }
+
+    /// Player > Money > No wallet limit: lifts the cash definition's wallet limit from $20,000 to
+    /// `0x7FFFFFFF`, or puts $20,000 back (worldsmith by worldsmithh's way, `core/src/wallet.rs`).
+    ///
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    pub(in super::super) unsafe fn set_wallet_limit(
+        &self,
+        on: bool,
+        frame: u64,
+    ) -> Result<String, String> {
+        missing_here(self)?;
+        // SAFETY: forwarded; the gates passed.
+        let owner = unsafe { self.inventory() };
+        if owner < 0x10000 {
+            return Err("No wallet limit: the player's inventory was not given.".into());
+        }
+        // SAFETY: as above.
+        let items =
+            unsafe { self.cash_items(owner) }.map_err(|w| format!("No wallet limit: {w}."))?;
+        let mut seen = Vec::new();
+        for item in items {
+            let (at, current) = self
+                .wallet_limit_entry(item)
+                .map_err(|w| format!("No wallet limit: {w}."))?;
+            if seen.iter().any(|&(a, _)| a == at) {
+                continue;
+            }
+            seen.push((at, current));
+        }
+        let [(at, current)] = seen[..] else {
+            return Err(format!(
+                "No wallet limit: {} different wallet limit entries were found, not one; nothing written.",
+                seen.len()
+            ));
+        };
+        let change = limit_change(current, on).map_err(|w| format!("No wallet limit: {w}."))?;
+        let Some(to) = change else {
+            NO_LIMIT.store(on, Ordering::Relaxed);
+            return Ok(format!(
+                "No wallet limit is already {}: the wallet limit entry holds {current}.",
+                if on { "on" } else { "off" }
+            ));
+        };
+        if !mem::write(at, &to.to_le_bytes()) {
+            return Err("No wallet limit: the wallet limit entry could not be written.".into());
+        }
+        let back = mem::read_u64(at).map(|v| v as i64);
+        log(&format!(
+            "update {frame}: no wallet limit {}: entry at {at:#x} was {current}, written {to}, reads {back:?}",
+            if on { "on" } else { "off" }
+        ));
+        if back != Some(to) {
+            return Err(
+                "No wallet limit: the wallet limit entry did not keep the new value.".into(),
+            );
+        }
+        NO_LIMIT.store(on, Ordering::Relaxed);
+        Ok(if on {
+            "No wallet limit on: the wallet limit went from $20,000 to $2,147,483,647. Add money now goes past $20,000. Turn it off to put $20,000 back.".to_owned()
+        } else {
+            "No wallet limit off: the wallet limit is $20,000 again.".to_owned()
+        })
+    }
     /// Each update while Set cash waits: after [`RECHECK`], the amount read again and the end. `false` when Set
     /// cash is not waiting.
     ///
@@ -592,5 +722,40 @@ mod tests {
         rvas.sort_unstable();
         rvas.dedup();
         assert_eq!(rvas.len(), 11);
+    }
+
+    fn entry(limit: i64, slot: u32) -> Vec<u8> {
+        let mut e = limit.to_le_bytes().to_vec();
+        e.extend_from_slice(&slot.to_le_bytes());
+        e.extend_from_slice(&[0; 4]);
+        e
+    }
+
+    #[test]
+    fn the_wallet_limit_entry_is_found_by_its_slot() {
+        let t = [
+            entry(400_000, 0x9E5F_7B71),
+            entry(20_000, WALLET_SLOT),
+            entry(-1, 1),
+        ]
+        .concat();
+        assert_eq!(find_entry(&t, WALLET_SLOT), Some(16));
+        assert_eq!(find_entry(&t, 0x1234), None);
+        assert_eq!(
+            find_entry(&t[..40], WALLET_SLOT),
+            Some(16),
+            "a cut-off last entry is ignored"
+        );
+        assert_eq!(find_entry(&[], WALLET_SLOT), None);
+    }
+
+    #[test]
+    fn the_wallet_limit_only_moves_between_stock_and_raised() {
+        assert_eq!(limit_change(20_000, true), Ok(Some(RAISED_LIMIT)));
+        assert_eq!(limit_change(RAISED_LIMIT, false), Ok(Some(STOCK_LIMIT)));
+        assert_eq!(limit_change(RAISED_LIMIT, true), Ok(None));
+        assert_eq!(limit_change(20_000, false), Ok(None));
+        assert!(limit_change(50_000, true).is_err());
+        assert!(limit_change(-1, false).is_err());
     }
 }

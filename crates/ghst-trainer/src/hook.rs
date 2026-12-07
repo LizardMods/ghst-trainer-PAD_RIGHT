@@ -8,7 +8,13 @@
 /// The loaders whose mapped copies of the title GHST knows: the file-name prefix and the loader's name.
 /// Darner (`darner-loader/src/prepare.rs`, `PreparedImage::file_name`) names them `darner-image-<16 hex>.dll` or
 /// `darner-image-<16 hex>-p<8 hex>.dll`; VIctory (`victory-loader/src/prepare.rs`) the same with `victory-image-`.
-const LOADERS: [(&str, &str); 2] = [("darner-image-", "Darner"), ("victory-image-", "VIctory")];
+/// LARP (the CNF builds: the original CNF-Larp and the community fork) names its copy `larp-image-<16 hex>.dll`
+/// (`crates/larp-loader/src/prepare.rs`, `PreparedImage::file_name`, in both).
+const LOADERS: [(&str, &str); 3] = [
+    ("darner-image-", "Darner"),
+    ("victory-image-", "VIctory"),
+    ("larp-image-", "LARP"),
+];
 
 /// Which loader mapped a module, by its file name (`<loader>-image-<hash>[-p<hash>].dll`); `None` for any other
 /// module.
@@ -33,8 +39,10 @@ pub fn host_loader(exe: &str) -> &'static str {
         "Darner: it maps the title as darner-image-*.dll"
     } else if exe.starts_with("victory") {
         "VIctory or Darner (Darner can run as victory.exe); the image's name decides, see the init: line that finds it"
+    } else if exe.starts_with("larp") {
+        "LARP (CNF): it maps the title as larp-image-*.dll"
     } else {
-        "not Darner or VIctory by its name; the title is looked for as darner-image-*.dll or victory-image-*.dll"
+        "not Darner, VIctory or LARP by its name; the title is looked for as darner-image-*.dll, victory-image-*.dll or larp-image-*.dll"
     }
 }
 
@@ -126,7 +134,7 @@ mod imp {
             ));
         } else {
             log(
-                "init: waiting for the loader to map the title (darner-image-*.dll from Darner, victory-image-*.dll from VIctory)",
+                "init: waiting for the loader to map the title (darner-image-*.dll from Darner, victory-image-*.dll from VIctory, larp-image-*.dll from LARP/CNF)",
             );
         }
     }
@@ -330,7 +338,31 @@ mod tests {
         assert!(host_loader("Darner.EXE").starts_with("Darner"));
         assert!(host_loader("victory.exe").starts_with("VIctory or Darner"));
         assert!(host_loader("VIctory.exe").contains("image's name decides"));
-        assert!(host_loader("launcher.exe").starts_with("not Darner or VIctory"));
+        assert!(host_loader("launcher.exe").starts_with("not Darner, VIctory or LARP"));
+        assert!(host_loader("larp.exe").starts_with("LARP (CNF)"));
+        assert!(host_loader("LARP.EXE").contains("larp-image-*.dll"));
+    }
+
+    #[test]
+    fn larps_images_are_the_titles_too() {
+        assert_eq!(
+            title_image_loader("larp-image-0123456789abcdef.dll"),
+            Some("LARP")
+        );
+        assert_eq!(
+            title_image_loader("LARP-IMAGE-0123456789ABCDEF.DLL"),
+            Some("LARP")
+        );
+        for other in [
+            "larp.exe",
+            "larp-image-0123456789abcdef.exe",
+            "larp-image-.dll",
+            "larp-hle.dll",
+            "larp-image-xyz.dll",
+            "my-larp-image-0123456789abcdef.dll",
+        ] {
+            assert_eq!(title_image_loader(other), None, "{other}");
+        }
     }
 
     #[test]

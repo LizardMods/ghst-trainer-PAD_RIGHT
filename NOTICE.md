@@ -94,6 +94,28 @@ No code of VIctory is copied here. The trainer relies on how VIctory loads mods 
 `load_mods`), how it maps the title (`crates/victory-loader/src/windows.rs`, `victory-image-<hash>.dll`) and how it
 reads input (`crates/victory-hle/src/modules/gameinput.rs`).
 
+## worldsmith by worldsmithh (WorldSmithTrainerVI), GPL-3.0-or-later
+
+<https://github.com/worldsmithh/WorldSmithTrainerVI>, commit `ef4f3ca`. No worldsmith code is copied. From v0.4.9
+GHST uses one method of worldsmith's: its "No wallet limit" (`core/src/wallet.rs`), which finds the wallet slot
+`0xF8248DC6` in the cash item definition's table of 16-byte limit entries (table at `+0x40`, count at `+0x48`) and
+lifts the $20,000 there to `0x7FFFFFFF`. GHST re-wrote it in its own code, reaching the definition through the cash
+item it already finds for Set cash.
+
+Also from v0.4.9, two more of worldsmith's methods, re-implemented in GHST's own code:
+- **Injector for the Original CNF** (`tools/ghst-inject.cmd`, `tools/ghst-inject.ps1`), after worldsmith's
+  `tools/cnf-larp-inject.cmd` / `.ps1`: wait for `larp.exe`, then load the DLL into it with `OpenProcess`,
+  `VirtualAllocEx` + `WriteProcessMemory` of the UTF-16 path and `CreateRemoteThread` on `LoadLibraryW`.
+- **Character switch** (`crates/ghst-trainer/src/game_actions/character_swap.rs`), after worldsmith's
+  `core/src/swap.rs`: take over another ped with `CHANGE_PLAYER_TO_PED` (`_0x0AB768C90340657C`); the other lead
+  through `GET_PARTNER_CHARACTER_HASH` -> `VI_GET_PERSISTENT_CHARACTER` -> `_GET_PERSCHAR_PED_INDEX`; nearest
+  living non-story person within 10 m; a ped of a chosen model made beside you; back into your own ped.
+
+worldsmith's `NOTICE.md` asks that any use of its methods credit "worldsmith by worldsmithh"; this section, the
+README, the injector scripts' headers and the file headers of
+`crates/ghst-trainer/src/game_actions/risky/wallet.rs` and `crates/ghst-trainer/src/game_actions/character_swap.rs`
+do.
+
 ## What is not here
 
 No game files, keys, executables, addresses of a run or code of the title are in this repository. The title's

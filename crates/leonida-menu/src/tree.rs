@@ -257,18 +257,37 @@ fn by_class(items: Vec<Item>) -> (Vec<Item>, Vec<Item>, Vec<Item>) {
 }
 
 fn character_items() -> Vec<Item> {
-    let mut items = vec![action(
-        "ped.yourself",
-        "Yourself",
-        "Back to your own character (the model you had when you first swapped).",
-    )];
-    let mut seen = std::collections::HashSet::from([peds::JASON, peds::LUCIA, peds::MANDY]);
+    let mut items = vec![
+        action(
+            "swap.lead",
+            "Switch Jason / Lucia",
+            "Play the other lead: the partner the game keeps (Jason while you are Lucia, Lucia while you are Jason). On foot only; not while a switch is going on or the screen is faded. worldsmith by worldsmithh's way (CHANGE_PLAYER_TO_PED).",
+        )
+        .new_ok()
+        .new_test(),
+        action(
+            "swap.nearest",
+            "Play as nearest person",
+            "Take over the closest living person within 10 m (not a story character). On foot only. Yourself to return.",
+        )
+        .new_ok()
+        .new_test(),
+        action(
+            "ped.yourself",
+            "Yourself",
+            "Back into the character you were before the first swap. A ped GHST made for you to play as is removed.",
+        )
+        .new_ok()
+        .new_test(),
+    ];
+    let mut seen =
+        std::collections::HashSet::from([peds::JASON, peds::LUCIA, peds::MANDY, peds::VICKI]);
     for (name, hash) in PINNED {
         let id = leak(format!("ped.{hash:016x}"));
         let help = leak(format!(
-            "Play as {name}. On foot only. Type to filter the list."
+            "Play as {name}: a {name} is put beside you and you take it over. On foot only. Yourself to return."
         ));
-        items.push(Item::new(id, name, help, Kind::Action));
+        items.push(Item::new(id, name, help, Kind::Action).new_ok().new_test());
     }
     for ped in PEDS.iter().copied() {
         if !seen.insert(ped.hash) {
@@ -276,10 +295,14 @@ fn character_items() -> Vec<Item> {
         }
         let id = leak(format!("ped.{:016x}", ped.hash));
         let help = leak(format!(
-            "{} ({}). On foot only. Type to filter the list.",
+            "{} ({}): a ped of this model is put beside you and you take it over. On foot only. Yourself to return. Type to filter the list.",
             ped.name, ped.model
         ));
-        items.push(Item::new(id, ped.name, help, Kind::Action));
+        items.push(
+            Item::new(id, ped.name, help, Kind::Action)
+                .new_ok()
+                .new_test(),
+        );
     }
     items
 }
@@ -870,6 +893,7 @@ pub fn pages() -> Vec<Page> {
             Item::new("money.amount", "Amount", "How much Add money or Set cash adds (Add money: batches of at most $100,000, each checked).", Kind::Choice(&MONEY_LABELS)).new_test(),
             action("money.give", "Add money (ONLINE/RISKY)", "Story wallet through the game's inventory reward (gta6master's way), up to the game's $20,000 cash limit. Off unless money = yes under [risky] in ghst-trainer.ini; every step is logged. Single player only.").new_test(),
             action("money.set", "Set cash past $20,000 (RISKY)", "BACK UP YOUR SAVE FIRST. Writes the cash amount itself (KillianG's way): adds Amount, up to $2,000,000. The game may reset or refuse cash over $20,000 (not tried in game yet); GHST reads it back 5 s later. Off unless money = yes; story mode only (Jason or Lucia); every step is logged.").new_ok().new_test(),
+            toggle("money.no_limit", "No wallet limit (RISKY)", "BACK UP YOUR SAVE FIRST. Lifts the game's wallet limit for cash on hand from $20,000 to $2,147,483,647, the way worldsmith by worldsmithh does it (it changes the cash definition's wallet limit entry, and checks it holds $20,000 before writing). With it on, Add money goes past $20,000. Off puts $20,000 back. Not tried in game yet. Off unless money = yes; every step is logged.").new_ok().new_test(),
         ],
         searchable: false,
         tab: false,
@@ -1202,16 +1226,28 @@ mod tests {
     fn the_character_page_lists_vipers_three_then_every_ped() {
         let p = pages();
         let items = &p[CHARACTER].items;
-        assert_eq!(items[0].id, "ped.yourself");
-        assert_eq!(items[1].label, "Jason");
-        assert_eq!(ped_hash(items[1].id), Some(peds::JASON));
-        assert_eq!(items[2].label, "Lucia");
-        assert_eq!(items[3].label, "Mandy");
+        assert_eq!(items[0].id, "swap.lead");
+        assert_eq!(items[1].id, "swap.nearest");
+        assert_eq!(items[2].id, "ped.yourself");
+        assert_eq!(items[3].label, "Jason");
+        assert_eq!(ped_hash(items[3].id), Some(peds::JASON));
+        assert_eq!(items[4].label, "Lucia");
+        assert_eq!(items[5].label, "Mandy");
+        assert_eq!(items[6].label, "Vicki");
+        assert_eq!(ped_hash(items[6].id), Some(peds::VICKI));
         assert_eq!(
             items.len(),
-            1 + PEDS.len(),
-            "Yourself + every catalog ped, Jason/Lucia/Mandy not repeated"
+            3 + PEDS.len(),
+            "Switch, nearest, Yourself + every catalog ped, Jason/Lucia/Mandy/Vicki not repeated"
         );
+        for item in &items[..7] {
+            assert!(
+                item.badge.has(crate::model::Badge::NEW)
+                    && item.badge.has(crate::model::Badge::TEST),
+                "{}",
+                item.id
+            );
+        }
         assert!(p[CHARACTER].searchable);
         assert!(p[VEHICLES_PAGE].searchable && p[WEAPONS_PAGE].searchable);
         assert!(!p[PLAYER].searchable);

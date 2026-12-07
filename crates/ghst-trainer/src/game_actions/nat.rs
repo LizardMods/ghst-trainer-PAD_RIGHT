@@ -619,6 +619,10 @@ pub const TRACKER_CATEGORY: u32 = 0x8C57_0222;
 /// The "integrated_tracker" literal (joaat, `names/script_hashes.tsv:2051`: 22 uses in 14 programs, next to the part
 /// remover and adder), taken as the fitted tracker part.
 pub const TRACKER_PART: u32 = 0x3A40_2C7E;
+/// The "advanced_tracker" item (joaat), the tracker worldsmith by worldsmithh shows as "advanced tracker in this
+/// car" (`core/src/spawn.rs`, `ADVANCED_TRACKER`, GPL-3.0-or-later). Removed too from v0.4.9, in case the tracker
+/// icon on a spawned car is this item and not `integrated_tracker`.
+pub const ADVANCED_TRACKER: u32 = 0xBCD8_A25F;
 
 /// The nitrous part and its category: gta6master `src/trainer_features.cpp:38`.
 pub const NITRO_PART: u32 = 0x587B_20F4;

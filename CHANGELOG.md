@@ -1,5 +1,46 @@
 # Changelog
 
+## v0.4.9
+
+From acedeeno: on the LARP (CNF) build through Americas Launcher, the mod menu did not show up.
+
+- **LARP (CNF) support.** LARP maps its copy of the game as `larp-image-<16 hex>.dll`
+  (`crates/larp-loader/src/prepare.rs`, `PreparedImage::file_name`). GHST only knew `darner-image-*` and
+  `victory-image-*`, so under LARP it never found the game and every game row stayed at
+  `Not yet (step 1 of 4, the game's image)`. `larp-image-*` is now recognised too, and the log's first line names
+  LARP when the host program is `larp.exe`. Darner and VIctory are unchanged.
+- **New row: Player > Money > No wallet limit (RISKY)** (green and orange). The way worldsmith by worldsmithh lifts
+  the cash limit (`core/src/wallet.rs`): the cash item's definition has a table of 16-byte limit entries, and the
+  wallet slot `0xF8248DC6` holds $20,000. GHST finds that entry through the cash item it already locates for Set
+  cash (no new fixed addresses), checks it holds $20,000, and writes `0x7FFFFFFF`; off puts $20,000 back. Any other
+  value is left alone. Add money uses the raised limit while the row is on, so it no longer stops at $20,000 on
+  GHST's side. Whether the game's own reward then goes past $20,000 is not known yet. Same `money = yes` switch;
+  `no wallet limit` lines in the log.
+- **Injector for the Original CNF** (`tools/ghst-inject.cmd` + `tools/ghst-inject.ps1`, in the zip). acedeeno is on
+  the Original CNF (`%LOCALAPPDATA%\CNF-Larp`), which has no mods loader. The injector waits for `larp.exe`
+  (another name with `ghst-inject.cmd <exe>`; by default it also takes `victory.exe` or `darner.exe`) and loads
+  `ghst-trainer.dll` from its own folder into it with a remote thread calling `LoadLibraryW`. It says plainly when
+  the DLL is missing, already loaded, not 64-bit, or when Windows refuses access (game running as administrator).
+  `-Timeout <s>` stops waiting. worldsmith by worldsmithh's method (`tools/cnf-larp-inject.*` in Trainer VI),
+  re-implemented; credited in the script headers and NOTICE.md. Windows' own functions only; no downloads.
+- **One copy per game.** If GHST is loaded twice into the same process (a mods folder and the injector), the second
+  copy logs `another copy of ghst-trainer is already loaded in this process ...` and does nothing: no second hook,
+  keys or menu (`crates/ghst-trainer/src/single.rs`, a named mutex `Local\ghst-trainer-<pid>`).
+- **Character: take over another ped, worldsmith by worldsmithh's way** (`core/src/swap.rs`). acedeeno confirmed the
+  old Character swap (`SET_PLAYER_MODEL`) is broken. The Character tab now has, first:
+  - **Switch Jason / Lucia**: takes over the partner the game keeps (`CHANGE_PLAYER_TO_PED` on the partner ped found
+    through `GET_PARTNER_CHARACTER_HASH` -> `VI_GET_PERSISTENT_CHARACTER` -> `_GET_PERSCHAR_PED_INDEX`). Press again
+    to go back.
+  - **Play as nearest person**: the closest living person within 10 m who is not a story character.
+  - **Yourself**: back into the ped you were before the first swap; a ped GHST made for you to play as is removed.
+  - **Jason, Lucia, Mandy, Vicki** (Vicki is pinned now) and the rest of GHST's ped list, kept: a ped of that model is
+    put beside you (GHST's companion spawn) and you take it over.
+  A ped that GHST only has as an engine object is turned into the script reference natives take by the title's own
+  function (modpapi/scripthook-vi `vi_ecs.h:14`, 0x1402A6520, found by its pattern; `EntityMakeRef`). Set cash's
+  story-mode check still reads your model. Re-implemented; no worldsmith code is copied. Tests: the record of your
+  own ped and of made peds across swaps. Stars: Switch Jason / Lucia, Play as nearest person, Yourself and the ped
+  rows, green and orange.
+
 ## v0.4.8
 
 Includes everything from v0.4.7, which was never released (the tag v0.4.7 stays as it is).

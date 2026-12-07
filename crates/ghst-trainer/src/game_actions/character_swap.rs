@@ -1,0 +1,727 @@
+//! Taking over another ped, the way worldsmith by worldsmithh's Trainer VI switches characters
+//! (`core/src/swap.rs`, GPL-3.0-or-later): the player is moved into an existing ped with
+//! `CHANGE_PLAYER_TO_PED` (NativeDB `_0x0AB768C90340657C`, player, ped, three flags; returns bool).
+//! The other lead is the partner the game keeps (`GET_PARTNER_CHARACTER_HASH` ->
+//! `VI_GET_PERSISTENT_CHARACTER` -> `_GET_PERSCHAR_PED_INDEX`). "Play as" a model makes a ped of it beside
+//! you and takes that over; "Play as nearest person" takes over the closest living human within 10 m who is
+//! not a story character. The ped you were is kept, so "Yourself" takes it back (and removes a ped GHST made
+//! for you to play as). GHST's old Character path, `SET_PLAYER_MODEL`, is not used any more.
+//!
+//! Re-implemented from the natives and their NativeDB signatures; no worldsmith code is copied. Natives take
+//! an entity as a 16-byte script reference (two slots). For a ped GHST only has as an engine object (one it
+//! made, or one from the ped pool), the title's own `Entity_MakeScriptRef` makes that reference
+//! (modpapi/scripthook-vi `src/games/gta6/vi_ecs.h:14`; worldsmith calls the same function in `handle_of`).
+
+use std::sync::Mutex;
+
+use leonida_menu::knobs;
+use leonida_menu::peds;
+use leonida_sites::engine::{self as eng, Engine};
+
+use super::Game;
+use crate::log::line as log;
+
+/// `PLAYER_PED_ID() -> entity`.
+const PLAYER_PED_ID: u64 = 0x6471_F11F_F69D_8A77;
+/// `GET_PLAYER_INDEX() -> int`.
+const GET_PLAYER_INDEX: u64 = 0x26A8_372B_B81C_7A4F;
+/// `_0x0AB768C90340657C(int player, entity ped, bool, bool, bool) -> bool`: worldsmith's CHANGE_PLAYER_TO_PED.
+const CHANGE_PLAYER_TO_PED: u64 = 0x0AB7_68C9_0340_657C;
+/// `_0xD619914E19AA62DD() -> int`: worldsmith's GET_PARTNER_CHARACTER_HASH.
+const GET_PARTNER_CHARACTER_HASH: u64 = 0xD619_914E_19AA_62DD;
+/// `VI_GET_PERSISTENT_CHARACTER(uint character) -> entity`: worldsmith's QUERY_PERSCHAR_INDEX_FROM_HASH.
+const VI_GET_PERSISTENT_CHARACTER: u64 = 0xCFF4_391A_EED2_20A9;
+/// `_GET_PERSCHAR_PED_INDEX(entity perschar) -> entity`.
+const GET_PERSCHAR_PED_INDEX: u64 = 0x9351_E011_CE38_F58E;
+/// `_GET_PERSCHAR_INDEX_FROM_PED_INDEX(entity ped) -> entity`.
+const GET_PERSCHAR_INDEX_FROM_PED_INDEX: u64 = 0xC2AF_EF69_CD5E_1C47;
+/// `VI_GET_PERSCHAR_CHARACTER_HASH(entity perschar) -> int`.
+const VI_GET_PERSCHAR_CHARACTER_HASH: u64 = 0xE14D_40F7_F7B2_B95D;
+const DOES_ENTITY_EXIST: u64 = 0xD1F0_E988_2BD4_2914;
+const IS_PED_DEAD_OR_DYING: u64 = 0x7736_AFC7_CCE8_2124;
+const IS_PED_HUMAN: u64 = 0x566D_8862_467F_F9E2;
+const IS_PED_IN_ANY_VEHICLE: u64 = 0xE2DA_35F4_6685_4298;
+const IS_PLAYER_SWITCH_IN_PROGRESS: u64 = 0xAD68_86E2_12DF_34E0;
+/// `_0xDDDB538E4C474272() -> bool`: worldsmith's CHARACTER_IS_SWITCHING.
+const CHARACTER_IS_SWITCHING: u64 = 0xDDDB_538E_4C47_4272;
+const IS_SCREEN_FADED_OUT: u64 = 0x20D0_07B8_0AB8_D37F;
+/// `_0x5729033625EDA6F2() -> bool`: worldsmith's IS_CUTSCENE_PLAYING.
+const IS_CUTSCENE_PLAYING: u64 = 0x5729_0336_25ED_A6F2;
+const GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS: u64 = 0x4F1E_D7B7_E766_0CD7;
+const SET_ENTITY_COORDS: u64 = 0xF9F5_FD94_F97B_C258;
+const GET_ENTITY_MODEL: u64 = 0x6DEF_2C9A_2589_560C;
+const REQUEST_MODEL: u64 = 0x9DB9_03CF_05D7_01C5;
+const HAS_MODEL_LOADED: u64 = 0x622A_2E49_ED7C_4747;
+const SET_MODEL_AS_NO_LONGER_NEEDED: u64 = 0xD742_B065_B526_9106;
+const SET_ENTITY_AS_MISSION_ENTITY: u64 = 0xF7D1_A791_23E6_3D77;
+/// `DELETE_PED(Ped*)`: takes the address of the 16-byte reference (modpapi/scripthook-vi `docs/TRAINER.md:299`).
+const DELETE_PED: u64 = 0x066C_9A3A_33F1_0EBF;
+
+/// How many updates a model is waited for (about 5 s at 60 a second).
+const MODEL_WAIT: u64 = crate::place::LAND_WAIT;
+/// How far "Play as nearest person" looks (worldsmith: 10 m).
+const NEAREST_M: f32 = 10.0;
+/// Where a spawned ped is put: beside the player.
+const BESIDE_M: f32 = 1.5;
+
+/// What a Character row asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Swap {
+    /// The other lead (Jason while you are Lucia, or Lucia while you are Jason).
+    Lead,
+    /// The closest living human within 10 m who is not a story character.
+    Nearest,
+    /// A ped of this model, made beside you.
+    Model(u64),
+    /// Back into the ped you were.
+    Back,
+}
+
+/// The ped you were before taking over another, and the ped GHST made for you to play as (if any).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Taken {
+    own: [u64; 2],
+    made: Option<[u64; 2]>,
+    /// The model of the ped you play as now (for the menu's "Current" chip).
+    model: u64,
+}
+
+static TAKEN: Mutex<Option<Taken>> = Mutex::new(None);
+
+/// A "play as" waiting for its model to load.
+struct Pending {
+    hash: u64,
+    since: u64,
+}
+
+static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
+
+fn taken() -> std::sync::MutexGuard<'static, Option<Taken>> {
+    TAKEN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn pending() -> std::sync::MutexGuard<'static, Option<Pending>> {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn busy() -> bool {
+    pending().is_some()
+}
+
+const SWAP_NATIVES: [(&str, u64); 7] = [
+    ("PLAYER_PED_ID", PLAYER_PED_ID),
+    ("GET_PLAYER_INDEX", GET_PLAYER_INDEX),
+    ("CHANGE_PLAYER_TO_PED", CHANGE_PLAYER_TO_PED),
+    ("DOES_ENTITY_EXIST", DOES_ENTITY_EXIST),
+    (
+        "GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS",
+        GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS,
+    ),
+    ("SET_ENTITY_COORDS", SET_ENTITY_COORDS),
+    ("GET_ENTITY_MODEL", GET_ENTITY_MODEL),
+];
+
+const LEAD_NATIVES: [(&str, u64); 3] = [
+    ("GET_PARTNER_CHARACTER_HASH", GET_PARTNER_CHARACTER_HASH),
+    ("VI_GET_PERSISTENT_CHARACTER", VI_GET_PERSISTENT_CHARACTER),
+    ("GET_PERSCHAR_PED_INDEX", GET_PERSCHAR_PED_INDEX),
+];
+
+const SPAWN_SITES: [Engine; 5] = [
+    Engine::PedParamsInit,
+    Engine::CreatePedFromParams,
+    Engine::PedPostCreate,
+    Engine::StreamingRefRelease,
+    Engine::GetArchetypeFromHash,
+];
+
+/// Why a Character row cannot work in this run, if so.
+pub fn missing(game: &Game, id: &str) -> Option<String> {
+    let not_found =
+        |name: &str| format!("Not in this executable: the title's {name} was not found.");
+    if let Some((name, _)) = SWAP_NATIVES
+        .iter()
+        .find(|(_, h)| game.natives.find(*h).is_none())
+    {
+        return Some(not_found(&format!("native {name}")));
+    }
+    if id == "swap.lead"
+        && let Some((name, _)) = LEAD_NATIVES
+            .iter()
+            .find(|(_, h)| game.natives.find(*h).is_none())
+    {
+        return Some(not_found(&format!("native {name}")));
+    }
+    let needs_ref = id == "swap.nearest" || (id.starts_with("ped.") && id != "ped.yourself");
+    if needs_ref && game.engine.get(Engine::EntityMakeRef).is_none() {
+        return Some(not_found(
+            "function that makes a script reference (ENTITY_MAKE_SCRIPT_REF)",
+        ));
+    }
+    if id.starts_with("ped.")
+        && id != "ped.yourself"
+        && let Some(name) = game.engine.first_missing(&SPAWN_SITES)
+    {
+        return Some(not_found(&format!("ped spawn function {name}")));
+    }
+    None
+}
+
+/// A Vector3 argument: x and y packed in the first slot, z in the second.
+fn vec3(v: [f32; 3]) -> [u64; 2] {
+    [
+        u64::from(v[0].to_bits()) | (u64::from(v[1].to_bits()) << 32),
+        u64::from(v[2].to_bits()),
+    ]
+}
+
+fn name_of(hash: u64) -> String {
+    peds::ped_of(hash).map_or_else(
+        || format!("{hash:#018x}"),
+        |p| format!("{} ({})", p.name, p.model),
+    )
+}
+
+/// The partner is named by its character hash (the low 32 bits of the lead's model hash).
+fn lead_name(hash: u32) -> &'static str {
+    if hash == peds::JASON as u32 {
+        "Jason"
+    } else if hash == peds::LUCIA as u32 {
+        "Lucia"
+    } else {
+        "your partner"
+    }
+}
+
+impl Game {
+    /// Calls `hash` if the scan found it.
+    ///
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn opt_native(&self, hash: u64, args: &[u64]) -> Option<[u64; 4]> {
+        // SAFETY: forwarded.
+        self.natives
+            .find(hash)
+            .and_then(|_| unsafe { self.native(hash, args).ok() })
+    }
+
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn yes_of(&self, hash: u64, args: &[u64]) -> bool {
+        // SAFETY: forwarded.
+        unsafe { self.opt_native(hash, args) }.is_some_and(|r| r[0] & 0xFF != 0)
+    }
+
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn exists(&self, e: [u64; 2]) -> bool {
+        (e[0] != 0 || e[1] != 0) && unsafe { self.yes_of(DOES_ENTITY_EXIST, &e) }
+    }
+
+    /// The player's ped as a script reference.
+    ///
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn player_ref(&self) -> Result<[u64; 2], String> {
+        // SAFETY: forwarded; PLAYER_PED_ID takes nothing.
+        let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
+        if me[0] == 0 && me[1] == 0 {
+            return Err("there is no player".into());
+        }
+        Ok([me[0], me[1]])
+    }
+
+    /// The 16-byte script reference of an engine object (a ped GHST made or found in the ped pool).
+    fn script_ref(&self, obj: usize) -> Result<[u64; 2], String> {
+        let f = self.eng(Engine::EntityMakeRef)?;
+        let mut out = [0u64; 2];
+        // SAFETY: the title's function at a site checked by its pattern: (object, out 16 bytes, cells 2).
+        unsafe {
+            std::mem::transmute::<usize, unsafe extern "win64" fn(usize, *mut [u64; 2], i32)>(f)(
+                obj,
+                &raw mut out,
+                2,
+            )
+        };
+        if out == [0, 0] {
+            return Err("the game made no script reference for that ped".into());
+        }
+        Ok(out)
+    }
+
+    /// Why no switch can be made now, if so (worldsmith's `busy`, without its mission check).
+    ///
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn switch_blocked(&self, me: [u64; 2]) -> Option<String> {
+        // SAFETY: forwarded.
+        unsafe {
+            if self.yes_of(IS_PLAYER_SWITCH_IN_PROGRESS, &[])
+                || self.yes_of(CHARACTER_IS_SWITCHING, &[])
+            {
+                Some("a character switch is already going on.".into())
+            } else if self.yes_of(IS_SCREEN_FADED_OUT, &[]) || self.yes_of(IS_CUTSCENE_PLAYING, &[])
+            {
+                Some(
+                    "not during a cutscene (the screen is faded out or a cutscene is playing)."
+                        .into(),
+                )
+            } else if self.yes_of(IS_PED_IN_ANY_VEHICLE, &[me[0], me[1], 0, 0, 0]) {
+                Some("get out of the vehicle first.".into())
+            } else {
+                None
+            }
+        }
+    }
+
+    /// Puts `p` beside `me` and makes the player that ped. True when the player is `p` afterwards.
+    ///
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn become_ped(&self, me: [u64; 2], p: [u64; 2]) -> bool {
+        let side = vec3([BESIDE_M, 0.0, 0.0]);
+        // SAFETY: forwarded; GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS (entity, vector3) -> vector3.
+        if let Some(w) = unsafe {
+            self.opt_native(
+                GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS,
+                &[me[0], me[1], side[0], side[1]],
+            )
+        } {
+            // SAFETY: forwarded; SET_ENTITY_COORDS as GHST's teleport calls it.
+            let _ =
+                unsafe { self.native(SET_ENTITY_COORDS, &[p[0], p[1], w[0], w[1], 0, 0, 0, 1, 0]) };
+        }
+        // SAFETY: forwarded; GET_PLAYER_INDEX takes nothing.
+        let player = unsafe { self.opt_native(GET_PLAYER_INDEX, &[]) }.map_or(0, |r| r[0]);
+        // SAFETY: forwarded; CHANGE_PLAYER_TO_PED (player, ped, three flags).
+        let _ = unsafe { self.native(CHANGE_PLAYER_TO_PED, &[player, p[0], p[1], 0, 0, 0]) };
+        // SAFETY: forwarded.
+        unsafe { self.opt_native(PLAYER_PED_ID, &[]) }.is_some_and(|r| [r[0], r[1]] == p)
+    }
+
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn model_of_ref(&self, e: [u64; 2]) -> u64 {
+        // SAFETY: forwarded; GET_ENTITY_MODEL (entity) -> hash.
+        unsafe { self.opt_native(GET_ENTITY_MODEL, &e) }.map_or(0, |r| r[0])
+    }
+
+    /// Whether `p` is one of the story's persistent characters.
+    ///
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn is_story(&self, p: [u64; 2]) -> bool {
+        // SAFETY: forwarded.
+        unsafe { self.opt_native(GET_PERSCHAR_INDEX_FROM_PED_INDEX, &p) }
+            .filter(|i| i[0] != 0 || i[1] != 0)
+            .and_then(|i| unsafe { self.opt_native(VI_GET_PERSCHAR_CHARACTER_HASH, &[i[0], i[1]]) })
+            .is_some_and(|r| r[0] as u32 != 0)
+    }
+
+    /// Records a successful takeover of `now`: the ped you were (`me`) is kept as your own the first time; a ped
+    /// GHST made earlier and that you just left is handed back to be removed. Returns that ped, if any.
+    fn remember(
+        &self,
+        me: [u64; 2],
+        now: [u64; 2],
+        made_now: bool,
+        model: u64,
+    ) -> Option<[u64; 2]> {
+        let mut t = taken();
+        let (next, old_made, chip) = after_takeover(*t, me, now, made_now, model);
+        *t = next;
+        drop(t);
+        leonida_menu::knobs::set_current_ped(chip);
+        old_made
+    }
+}
+
+/// The record after taking over `now` from `me`, the made ped to remove, and the menu's "Current" model.
+fn after_takeover(
+    before: Option<Taken>,
+    me: [u64; 2],
+    now: [u64; 2],
+    made_now: bool,
+    model: u64,
+) -> (Option<Taken>, Option<[u64; 2]>, Option<u64>) {
+    let own = before.map_or(me, |t| t.own);
+    let old_made = before.and_then(|t| t.made).filter(|&m| m != now);
+    if now == own {
+        // Back in your own ped: you are yourself again.
+        return (None, old_made, None);
+    }
+    let made = if made_now {
+        Some(now)
+    } else {
+        before.and_then(|t| t.made).filter(|&m| m == now)
+    };
+    (Some(Taken { own, made, model }), old_made, Some(model))
+}
+
+impl Game {
+    /// A Character row.
+    ///
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    pub(super) unsafe fn swap(&self, what: Swap, frame: u64) -> Result<String, String> {
+        *pending() = None;
+        // SAFETY: forwarded.
+        unsafe {
+            match what {
+                Swap::Lead => self.switch_lead(frame),
+                Swap::Nearest => self.play_nearest(frame),
+                Swap::Back => self.back_to_yourself(frame),
+                Swap::Model(hash) => self.play_as(hash, frame),
+            }
+        }
+    }
+
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn switch_lead(&self, frame: u64) -> Result<String, String> {
+        // SAFETY: forwarded.
+        let me = unsafe { self.player_ref() }?;
+        if let Some(why) = unsafe { self.switch_blocked(me) } {
+            return Err(format!("Not switched: {why}"));
+        }
+        // SAFETY: forwarded; GET_PARTNER_CHARACTER_HASH takes nothing.
+        let partner = unsafe { self.native(GET_PARTNER_CHARACTER_HASH, &[]) }?[0] as u32;
+        if partner == 0 {
+            return Err("Not switched: the game names no partner character here.".into());
+        }
+        // SAFETY: forwarded; VI_GET_PERSISTENT_CHARACTER (character) -> perschar.
+        let e = unsafe { self.native(VI_GET_PERSISTENT_CHARACTER, &[u64::from(partner)]) }?;
+        let e = [e[0], e[1]];
+        if e == [0, 0] {
+            return Err(format!(
+                "Not switched: {} is not available here.",
+                lead_name(partner)
+            ));
+        }
+        // SAFETY: forwarded; GET_PERSCHAR_PED_INDEX (perschar) -> ped.
+        let p = unsafe { self.native(GET_PERSCHAR_PED_INDEX, &e) }?;
+        let p = [p[0], p[1]];
+        // SAFETY: forwarded.
+        if !unsafe { self.exists(p) } {
+            return Err(format!(
+                "Not switched: {} is not in the world here.",
+                lead_name(partner)
+            ));
+        }
+        if p == me {
+            return Ok(format!("character: you already are {}", lead_name(partner)));
+        }
+        // SAFETY: forwarded.
+        if !unsafe { self.become_ped(me, p) } {
+            return Err("Not switched: the game did not switch.".into());
+        }
+        if let Some(old) = self.remember(me, p, false, u64::from(partner)) {
+            // SAFETY: forwarded.
+            unsafe { self.delete_made(old) };
+        }
+        let line = format!("character: you are {} now", lead_name(partner));
+        log(&format!("update {frame}: swap: {line}"));
+        knobs::notify(&line, false);
+        Ok(line)
+    }
+
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn play_nearest(&self, frame: u64) -> Result<String, String> {
+        // SAFETY: forwarded.
+        let me = unsafe { self.player_ref() }?;
+        if let Some(why) = unsafe { self.switch_blocked(me) } {
+            return Err(format!("Not switched: {why}"));
+        }
+        let mine = self.local_ped()?;
+        let at = self
+            .position_of(mine)
+            .ok_or("the player's position did not read")?;
+        let mut near: Vec<(f32, usize)> = self
+            .pool_live(Engine::PedPool)?
+            .into_iter()
+            .filter(|&e| e != mine)
+            .filter_map(|e| {
+                let q = self.position_of(e)?;
+                let d = (q[0] - at[0]).hypot(q[1] - at[1]);
+                (d <= NEAREST_M).then_some((d, e))
+            })
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut pick = None;
+        for (_, obj) in near {
+            let Ok(p) = self.script_ref(obj) else {
+                continue;
+            };
+            // SAFETY: forwarded.
+            let ok = unsafe {
+                self.exists(p)
+                    && !self.yes_of(IS_PED_DEAD_OR_DYING, &[p[0], p[1], 1])
+                    && self.yes_of(IS_PED_HUMAN, &p)
+                    && !self.is_story(p)
+            };
+            if ok && p != me {
+                pick = Some(p);
+                break;
+            }
+        }
+        let Some(p) = pick else {
+            return Err(format!(
+                "Not switched: no living person (not a story character) within {NEAREST_M:.0} m."
+            ));
+        };
+        // SAFETY: forwarded.
+        if !unsafe { self.become_ped(me, p) } {
+            return Err("Not switched: the game did not switch.".into());
+        }
+        // SAFETY: forwarded.
+        let model = unsafe { self.model_of_ref(p) };
+        if let Some(old) = self.remember(me, p, false, model) {
+            // SAFETY: forwarded.
+            unsafe { self.delete_made(old) };
+        }
+        let line = format!(
+            "character: you are {} now (Yourself to return)",
+            name_of(model)
+        );
+        log(&format!("update {frame}: swap: {line}"));
+        knobs::notify(&line, false);
+        Ok(line)
+    }
+
+    /// Starts "play as" a model: asks for the model, then makes the ped when it is in memory.
+    ///
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn play_as(&self, hash: u64, frame: u64) -> Result<String, String> {
+        // SAFETY: forwarded.
+        let me = unsafe { self.player_ref() }?;
+        if let Some(why) = unsafe { self.switch_blocked(me) } {
+            return Err(format!("Not switched: {why}"));
+        }
+        *pending() = Some(Pending { hash, since: frame });
+        // SAFETY: forwarded.
+        unsafe { self.keep_swap(frame) }?;
+        if pending().is_some() {
+            Ok(format!(
+                "character: requesting {} (waiting for the model to load)",
+                name_of(hash)
+            ))
+        } else {
+            Ok(format!("character: you are {} now", name_of(hash)))
+        }
+    }
+
+    /// A waiting "play as": request the model, make the ped and take it over when loaded, or give up.
+    ///
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    pub(super) unsafe fn keep_swap(&self, frame: u64) -> Result<(), String> {
+        let Some((hash, since)) = pending().as_ref().map(|p| (p.hash, p.since)) else {
+            return Ok(());
+        };
+        let fail = |why: String| {
+            *pending() = None;
+            knobs::notify(&why, true);
+            log(&format!("update {frame}: {why}"));
+            Err(why)
+        };
+        // SAFETY: forwarded.
+        let me = match unsafe { self.player_ref() } {
+            Ok(me) => me,
+            Err(why) => return fail(format!("Not switched: {why}")),
+        };
+        // SAFETY: forwarded.
+        if let Some(why) = unsafe { self.switch_blocked(me) } {
+            return fail(format!("Not switched: {why}"));
+        }
+        // SAFETY: forwarded; REQUEST_MODEL (hash, true), HAS_MODEL_LOADED (hash).
+        let requested = unsafe {
+            self.native(REQUEST_MODEL, &[hash, 1])
+                .and_then(|_| self.native(HAS_MODEL_LOADED, &[hash]))
+        };
+        let loaded = match requested {
+            Ok(r) => r[0] & 0xFF != 0,
+            Err(why) => return fail(format!("Not switched: {why}.")),
+        };
+        if !loaded {
+            if frame.saturating_sub(since) >= MODEL_WAIT {
+                // SAFETY: forwarded.
+                let _ = unsafe { self.native(SET_MODEL_AS_NO_LONGER_NEEDED, &[hash]) };
+                return fail(format!(
+                    "Not switched: {} did not load in about 5 s.",
+                    name_of(hash)
+                ));
+            }
+            return Ok(());
+        }
+        *pending() = None;
+        let made = (|| {
+            let (id, kind) = self.lookup_model(hash)?;
+            if kind != eng::archetype::TYPE_PED {
+                return Err("that model is not a ped".to_owned());
+            }
+            let mine = self.local_ped()?;
+            let at = self.ahead_of(mine, BESIDE_M)?;
+            // SAFETY: the title's own ped creation, on its thread.
+            let obj = unsafe { self.create_ped(id, at, 0.0) }?;
+            self.script_ref(obj)
+        })();
+        // SAFETY: forwarded.
+        let _ = unsafe { self.native(SET_MODEL_AS_NO_LONGER_NEEDED, &[hash]) };
+        let p = match made {
+            Ok(p) => p,
+            Err(why) => return fail(format!("Not switched: {why}.")),
+        };
+        // SAFETY: forwarded; SET_ENTITY_AS_MISSION_ENTITY (entity, true, true): keep the ped from being cleaned up.
+        let _ = unsafe { self.native(SET_ENTITY_AS_MISSION_ENTITY, &[p[0], p[1], 1, 1]) };
+        // SAFETY: forwarded.
+        if !unsafe { self.become_ped(me, p) } {
+            // SAFETY: forwarded.
+            unsafe { self.delete_made(p) };
+            return fail("Not switched: the game did not switch.".into());
+        }
+        // A ped GHST made before, that you are leaving, is removed; one from the world stays.
+        if let Some(old) = self.remember(me, p, true, hash) {
+            // SAFETY: forwarded.
+            unsafe { self.delete_made(old) };
+        }
+        let line = format!(
+            "character: you are {} now (Yourself to return)",
+            name_of(hash)
+        );
+        log(&format!("update {frame}: swap: {line}"));
+        knobs::notify(&line, false);
+        Ok(())
+    }
+
+    /// Removes a ped GHST made for you to play as.
+    ///
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn delete_made(&self, mut p: [u64; 2]) {
+        // SAFETY: forwarded; DELETE_PED takes the address of the reference.
+        unsafe {
+            let _ = self.native(SET_ENTITY_AS_MISSION_ENTITY, &[p[0], p[1], 1, 1]);
+            let _ = self.native(DELETE_PED, &[p.as_mut_ptr() as u64]);
+        }
+    }
+
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn back_to_yourself(&self, frame: u64) -> Result<String, String> {
+        let Some(t) = *taken() else {
+            return Err("You are already yourself (no earlier swap to go back from).".into());
+        };
+        // SAFETY: forwarded.
+        let me = unsafe { self.player_ref() }?;
+        if me == t.own {
+            *taken() = None;
+            leonida_menu::knobs::set_current_ped(None);
+            return Ok("character: already yourself".into());
+        }
+        // SAFETY: forwarded.
+        if !unsafe { self.exists(t.own) } {
+            *taken() = None;
+            leonida_menu::knobs::set_current_ped(None);
+            return Err("Not switched back: your own ped is gone.".into());
+        }
+        // SAFETY: forwarded.
+        if let Some(why) = unsafe { self.switch_blocked(me) } {
+            return Err(format!("Not switched back: {why}"));
+        }
+        // SAFETY: forwarded.
+        if !unsafe { self.become_ped(me, t.own) } {
+            return Err("Not switched back: the game did not switch.".into());
+        }
+        *taken() = None;
+        leonida_menu::knobs::set_current_ped(None);
+        if let Some(made) = t.made {
+            // SAFETY: forwarded.
+            unsafe { self.delete_made(made) };
+        }
+        let line = "character: back to yourself".to_owned();
+        log(&format!("update {frame}: swap: {line}"));
+        knobs::notify(&line, false);
+        Ok(line)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_swap_natives_have_their_nativedb_hashes() {
+        assert_eq!(CHANGE_PLAYER_TO_PED, 0x0AB7_68C9_0340_657C);
+        assert_eq!(GET_PARTNER_CHARACTER_HASH, 0xD619_914E_19AA_62DD);
+        assert_eq!(VI_GET_PERSISTENT_CHARACTER, 0xCFF4_391A_EED2_20A9);
+        assert_eq!(GET_PERSCHAR_PED_INDEX, 0x9351_E011_CE38_F58E);
+        assert_eq!(lead_name(peds::JASON as u32), "Jason");
+        assert_eq!(lead_name(peds::LUCIA as u32), "Lucia");
+        assert_eq!(lead_name(7), "your partner");
+    }
+
+    const ME: [u64; 2] = [1, 10];
+    const PARTNER: [u64; 2] = [2, 20];
+    const MANDY_PED: [u64; 2] = [3, 30];
+    const VICKI_PED: [u64; 2] = [4, 40];
+
+    #[test]
+    fn your_own_ped_is_kept_from_the_first_takeover_and_returning_to_it_clears_the_record() {
+        // You (ME) take over the partner.
+        let (t, remove, chip) = after_takeover(None, ME, PARTNER, false, 7);
+        assert_eq!(
+            t,
+            Some(Taken {
+                own: ME,
+                made: None,
+                model: 7
+            })
+        );
+        assert_eq!((remove, chip), (None, Some(7)));
+        // Switch Jason / Lucia again: back in your own ped, yourself.
+        let (t, remove, chip) = after_takeover(t, PARTNER, ME, false, 0);
+        assert_eq!((t, remove, chip), (None, None, None));
+    }
+
+    #[test]
+    fn a_ped_ghst_made_is_removed_once_you_leave_it() {
+        // Play as Mandy: a made ped.
+        let (t, remove, _) = after_takeover(None, ME, MANDY_PED, true, 8);
+        assert_eq!(remove, None);
+        assert_eq!(t.unwrap().made, Some(MANDY_PED));
+        // Then play as Vicki: the Mandy ped is removed.
+        let (t, remove, _) = after_takeover(t, MANDY_PED, VICKI_PED, true, 9);
+        assert_eq!(remove, Some(MANDY_PED));
+        assert_eq!(t.unwrap().own, ME);
+        // Then the other lead: the Vicki ped is removed, your own is still ME.
+        let (t, remove, _) = after_takeover(t, VICKI_PED, PARTNER, false, 7);
+        assert_eq!(remove, Some(VICKI_PED));
+        assert_eq!(
+            t,
+            Some(Taken {
+                own: ME,
+                made: None,
+                model: 7
+            })
+        );
+    }
+
+    #[test]
+    fn yourself_from_a_ped_you_made_removes_it() {
+        // Play as Mandy: a made ped.
+        let (t, _, _) = after_takeover(None, ME, MANDY_PED, true, 8);
+        // Yourself: back in your own ped, and the Mandy ped is handed back for removal.
+        let (t, remove, chip) = after_takeover(t, MANDY_PED, ME, false, 0);
+        assert_eq!((t, remove, chip), (None, Some(MANDY_PED), None));
+    }
+
+    #[test]
+    fn a_vector_argument_packs_x_and_y_in_the_first_slot() {
+        let v = vec3([1.5, -2.0, 3.0]);
+        assert_eq!(v[0] as u32, 1.5f32.to_bits());
+        assert_eq!((v[0] >> 32) as u32, (-2.0f32).to_bits());
+        assert_eq!(v[1], u64::from(3.0f32.to_bits()));
+    }
+}
