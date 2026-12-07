@@ -1,9 +1,7 @@
 # GHST Trainer
 
-A trainer menu for GTA VI on [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA), as a drop-in mod
-DLL: [VIper](https://github.com/viper-community/viper)'s trainer menu (its pages, rows and hotkeys) on the F4 menu
-from [Mandy](https://github.com/ProjectLeonida/mandy), with Pixel's Afterimage look (an ink-glass panel, ecto and
-sodium accents, no purple). You don't patch
+A trainer menu as a drop-in mod DLL for [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA),
+on an F4 menu with Pixel's Afterimage look (an ink-glass panel, ecto and sodium accents, no purple). You don't patch
 VIctory: VIctory loads every DLL in its mods folder before the game starts.
 
 Single player only. It doesn't contain or download any game files, and it doesn't go online.
