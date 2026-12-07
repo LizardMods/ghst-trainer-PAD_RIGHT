@@ -629,6 +629,8 @@ pub fn looks_like_part(v: u32) -> bool {
 
 /// How far from the spawned vehicle's place its reference is looked for.
 const SPAWN_CLEAN_RADIUS: f32 = 3.0;
+/// How near that reference's own position must be to the spawned car's for it to count as the same car.
+const SPAWN_CLEAN_MATCH: f32 = 1.5;
 
 fn nonzero(h: H) -> Option<H> {
     (h != [0, 0]).then_some(h)
@@ -897,6 +899,26 @@ impl Game {
             ));
             return;
         };
+        // SAFETY: forwarded; only the car found at the spawned car's own place is touched, never the player's.
+        let own = unsafe { self.ped_h().ok().and_then(|me| self.vehicle_h(me)) };
+        if own == Some(v) {
+            log(&format!(
+                "update {frame}: spawnclean: skipped: the vehicle found is the one you are in, not the spawned one"
+            ));
+            return;
+        }
+        // SAFETY: forwarded.
+        match unsafe { self.coords_of(v) } {
+            Ok(there)
+                if len3([there[0] - at[0], there[1] - at[1], there[2] - at[2]])
+                    <= SPAWN_CLEAN_MATCH => {}
+            other => {
+                log(&format!(
+                    "update {frame}: spawnclean: skipped: the vehicle found is not at the spawned car's place ({other:?})"
+                ));
+                return;
+            }
+        }
         // SAFETY: forwarded.
         if let Err(why) = unsafe { self.clean_vehicle(v, "spawned vehicle") } {
             log(&format!("update {frame}: spawnclean: failed: {why}"));
@@ -1176,7 +1198,7 @@ impl Game {
                     let line = self.clean_vehicle(v, what)?;
                     knobs::notify(
                         if m == M::Register {
-                            "Vehicle marked owned, not stolen, tracker removed: drive into a Paint & Spray to register it"
+                            "Vehicle cleaned (owned, not stolen, tracker removal asked): now drive into a Paint & Spray to register it"
                         } else {
                             "Tracker removal asked of the game (see ghst-trainer.log)"
                         },
