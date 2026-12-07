@@ -182,12 +182,14 @@ fn name_of(hash: u64) -> String {
     )
 }
 
-/// The model of a spawned ped's choice: the partner is named by its character hash.
+/// The partner is named by its character hash (the low 32 bits of the lead's model hash).
 fn lead_name(hash: u32) -> &'static str {
-    match u64::from(hash) {
-        peds::JASON => "Jason",
-        peds::LUCIA => "Lucia",
-        _ => "your partner",
+    if hash == peds::JASON as u32 {
+        "Jason"
+    } else if hash == peds::LUCIA as u32 {
+        "Lucia"
+    } else {
+        "your partner"
     }
 }
 
@@ -258,8 +260,12 @@ impl Game {
                 || self.yes_of(CHARACTER_IS_SWITCHING, &[])
             {
                 Some("a character switch is already going on.".into())
-            } else if self.yes_of(IS_SCREEN_FADED_OUT, &[]) || self.yes_of(IS_CUTSCENE_PLAYING, &[]) {
-                Some("not during a cutscene (the screen is faded out or a cutscene is playing).".into())
+            } else if self.yes_of(IS_SCREEN_FADED_OUT, &[]) || self.yes_of(IS_CUTSCENE_PLAYING, &[])
+            {
+                Some(
+                    "not during a cutscene (the screen is faded out or a cutscene is playing)."
+                        .into(),
+                )
             } else if self.yes_of(IS_PED_IN_ANY_VEHICLE, &[me[0], me[1], 0, 0, 0]) {
                 Some("get out of the vehicle first.".into())
             } else {
