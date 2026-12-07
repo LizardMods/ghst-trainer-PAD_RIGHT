@@ -485,6 +485,8 @@ impl Game {
                     Err(why) => format!("not moved to the water: {why}"),
                 }
             ));
+            // SAFETY: forwarded; on the game's thread.
+            unsafe { self.clean_spawned(self.position_of(veh), frame) };
             return;
         }
         // SAFETY: forwarded; `veh` is a live vehicle the pool holds this update.
@@ -519,6 +521,7 @@ impl Game {
                 }
             }
             log(&line);
+            self.clean_spawned(self.position_of(veh), frame);
         }
     }
 }

@@ -2254,6 +2254,27 @@ mod tests {
     }
 
     #[test]
+    fn the_tracker_hashes_are_the_scripts_literals() {
+        assert_eq!(joaat("tracker"), nat::TRACKER_CATEGORY);
+        assert_eq!(joaat("integrated_tracker"), nat::TRACKER_PART);
+        assert!(more::looks_like_part(nat::TRACKER_PART));
+        assert!(!more::looks_like_part(0));
+        assert!(!more::looks_like_part(1));
+        assert!(!more::looks_like_part(nat::TRACKER_CATEGORY));
+        assert!(more::spawn_clean());
+        let s = more::VehicleState {
+            stolen: Some(false),
+            sprayable: None,
+            lock: Some(1),
+            tracker: Some(nat::TRACKER_PART),
+        };
+        assert_eq!(
+            s.to_string(),
+            "(stolen false, sprayable ?, lock 1, tracker part 0x3a402c7e)"
+        );
+    }
+
+    #[test]
     fn a_weather_choice_is_found_by_its_name_in_the_titles_table() {
         let table = [joaat("CLEAR"), 0x1234_5678, joaat("RAIN"), joaat("THUNDER")];
         assert_eq!(index_of(&table, joaat("RAIN")), Some(2));

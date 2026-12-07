@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.4.7 (not released yet)
+
+From acedeeno: spawned cars show a tracker icon and Paint & Spray will not register them.
+
+- **New row: Vehicles > More vehicle options > Clean spawned cars** (green and orange; **on by default**). When a car the
+  trainer spawned shows up, GHST marks it not stolen (`SET_VEHICLE_IS_STOLEN`, corroborated) and owned by you
+  (`SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER`, corroborated; fro-trainer's "Mark as owned, not stolen",
+  `trainer.hpp:1924-1929`, MIT). It also unlocks it (`SET_VEHICLE_DOORS_LOCKED` 1, corroborated) and removes its
+  tracker part. The log has a `spawnclean:` line with what it read before and after (stolen, sprayable, lock,
+  tracker part).
+  - The tracker as a part: the game scripts use the literal "tracker" (`0x8C570222`) next to the vehicle part natives,
+    and "integrated_tracker" (`0x3A402C7E`) next to the part remover and adder (modpapi `script_hashes.tsv:5066,
+    2051`). gta6master uses the same remover for nitrous (`trainer_features.cpp:36`). Inferred, not yet seen in game.
+- **New row: Remove tracker** (green and orange): the same clean on the car you're in.
+- **New row: Register vehicle** (green and orange): the same clean, then drive into a Paint & Spray. The game has no
+  registration native; the shop does the registering. This readies the car for it.
+- **Preview box: not built.** A live 3D preview inside a box under the menu needs a render target, and the game's
+  native table has none. A world-placed "window" preview is planned in `tasks/todo.md` with the probes it needs first.
+- Stars: Clean spawned cars, Remove tracker and Register vehicle (green and orange).
+
 ## v0.4.6
 
 - **New row: World > Traffic and people** (green and orange). One choice for traffic and pedestrians: Game's own, Off

@@ -570,7 +570,55 @@ impl N {
         hash: 0xF860_8BD9_6BB7_A1E7,
         slots: 3,
     };
+    /// natives-1794606036.json:1206 (corroborated, entity, bool). fro-trainer's "Mark as owned, not stolen"
+    /// (`samples/trainer/trainer.hpp:1924-1929`, MIT) calls it with false.
+    pub const SET_VEHICLE_IS_STOLEN: N = N {
+        name: "SET_VEHICLE_IS_STOLEN",
+        hash: 0x200D_A365_93CD_037E,
+        slots: 3,
+    };
+    /// natives-1794606036.json:708 (inferred-medium, entity)
+    pub const IS_VEHICLE_STOLEN: N = N {
+        name: "IS_VEHICLE_STOLEN",
+        hash: 0x14E9_193C_DDCC_A2CF,
+        slots: 2,
+    };
+    /// natives-1794606036.json:1196 (corroborated, entity, bool). fro-trainer's same row, with true.
+    pub const SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER: N = N {
+        name: "SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER",
+        hash: 0x12C6_863A_44A5_C057,
+        slots: 3,
+    };
+    /// natives-1794606036.json:707 (inferred-medium, entity): read only, to log whether a respray would take it.
+    pub const IS_VEHICLE_SPRAYABLE: N = N {
+        name: "IS_VEHICLE_SPRAYABLE",
+        hash: 0x72A0_56E4_7F00_55EC,
+        slots: 2,
+    };
+    /// natives-1794606036.json:421 (corroborated, entity); fro-trainer saw it follow SET_VEHICLE_DOORS_LOCKED
+    /// (coverage.md:222, run 55).
+    pub const GET_VEHICLE_DOOR_LOCK_STATUS: N = N {
+        name: "GET_VEHICLE_DOOR_LOCK_STATUS",
+        hash: 0xB0DB_962C_3798_02EB,
+        slots: 2,
+    };
+    /// natives-1794606036.json:3304 (unnamed, entity, int -> int). Read only: the game's scripts use it next to the
+    /// "tracker" literal (modpapi `names/script_hashes.tsv:5066`), with the part remover; taken here as the part a
+    /// vehicle has in a category, as gta6master reads the nitrous category. Unconfirmed: its result is only logged
+    /// and used as a part to remove.
+    pub const VEHICLE_PART_IN: N = N {
+        name: "_0x5F92584040AFFA8B (vehicle part in category?)",
+        hash: 0x5F92_5840_40AF_FA8B,
+        slots: 3,
+    };
 }
+
+/// The game scripts' "tracker" literal (joaat, `names/script_hashes.tsv:5066`: 74 uses in 30 programs, next to
+/// `_0x5F92584040AFFA8B` and the part remover), taken as the tracker part category.
+pub const TRACKER_CATEGORY: u32 = 0x8C57_0222;
+/// The "integrated_tracker" literal (joaat, `names/script_hashes.tsv:2051`: 22 uses in 14 programs, next to the part
+/// remover and adder), taken as the fitted tracker part.
+pub const TRACKER_PART: u32 = 0x3A40_2C7E;
 
 /// The nitrous part and its category: gta6master `src/trainer_features.cpp:38`.
 pub const NITRO_PART: u32 = 0x587B_20F4;

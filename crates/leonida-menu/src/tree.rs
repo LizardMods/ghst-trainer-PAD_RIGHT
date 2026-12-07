@@ -721,6 +721,9 @@ pub fn pages() -> Vec<Page> {
         action("more.veh_doors_shut", "Shut doors", "Shuts every door.").new_ok(),
         action("more.veh_lock", "Lock doors", "Locks the vehicle.").new_ok(),
         action("more.veh_unlock", "Unlock doors", "Unlocks the vehicle.").new_ok(),
+        toggle("more.veh_spawn_clean", "Clean spawned cars", "On by default. A car the trainer spawns comes out not stolen, owned by you, unlocked and with its tracker part removed, meant to let Paint & Spray register it (not yet confirmed in game). Test it: the log says what it read (lines start spawnclean:).").new_ok().new_test(),
+        action("more.veh_remove_tracker", "Remove tracker", "Takes the tracker part off the vehicle you're in, and marks it not stolen and owned by you. Test it: check the tracker icon is gone.").new_ok().new_test(),
+        action("more.veh_register", "Register vehicle", "Readies the vehicle you're in for registering: not stolen, owned by you, tracker removed. The game registers it at a Paint & Spray; drive in there after this.").new_ok().new_test(),
         Item::new("more.veh_lights", "Lights", "Headlights normal, always on, or off (Off uses the earlier games' value; test it).", Kind::Choice(&LIGHT_LABELS)).new_test(),
         action("more.veh_windows_down", "Windows down", "Rolls every window down.").new_test(),
         action("more.veh_windows_up", "Windows up", "Rolls every window up.").new_test(),
@@ -993,6 +996,25 @@ mod tests {
         assert_eq!(POPULATION_LABELS[0], "Game's own");
         assert_eq!(POPULATION_LABELS[1], "Off (cleared)");
         assert_eq!(POPULATION_LABELS.len(), 5);
+    }
+
+    #[test]
+    fn the_clean_car_rows_are_on_the_vehicle_page_with_both_stars() {
+        use crate::model::Badge;
+        let p = pages();
+        for (id, label, kind) in [
+            ("more.veh_spawn_clean", "Clean spawned cars", Kind::Toggle),
+            ("more.veh_remove_tracker", "Remove tracker", Kind::Action),
+            ("more.veh_register", "Register vehicle", Kind::Action),
+        ] {
+            let item = p[VEHICLE_MORE].items.iter().find(|i| i.id == id).unwrap();
+            assert_eq!(item.label, label);
+            assert_eq!(item.kind, kind);
+            assert!(
+                item.badge.has(Badge::NEW) && item.badge.has(Badge::TEST),
+                "{id}"
+            );
+        }
     }
 
     #[test]
