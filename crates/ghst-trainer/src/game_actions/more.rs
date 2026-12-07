@@ -63,6 +63,10 @@ pub enum M {
     Juggernaut,
     JuggernautStrength,
     Nitrous,
+    /// Trainer-spawned vehicles come out clean (default on).
+    SpawnClean,
+    RemoveTracker,
+    Register,
     // Teleport.
     Forward50,
     Up10,
@@ -169,6 +173,9 @@ pub fn feat(id: &str) -> Option<M> {
         "more.juggernaut" => M::Juggernaut,
         "more.juggernaut_strength" => M::JuggernautStrength,
         "more.nitrous" => M::Nitrous,
+        "more.veh_spawn_clean" => M::SpawnClean,
+        "more.veh_remove_tracker" => M::RemoveTracker,
+        "more.veh_register" => M::Register,
         "more.tp_fwd50" => M::Forward50,
         "more.tp_up" => M::Up10,
         "more.tp_down" => M::Down10,
@@ -204,6 +211,18 @@ pub fn feat(id: &str) -> Option<M> {
 }
 
 const PED: N = N::PLAYER_PED_ID;
+/// What a clean calls ([`Game::clean_vehicle`]), besides finding the vehicle.
+const CLEAN: [N; 9] = [
+    N::IS_VEHICLE_STOLEN,
+    N::IS_VEHICLE_SPRAYABLE,
+    N::GET_VEHICLE_DOOR_LOCK_STATUS,
+    N::VEHICLE_PART_IN,
+    N::SET_VEHICLE_IS_STOLEN,
+    N::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER,
+    N::SET_VEHICLE_DOORS_LOCKED,
+    N::VEHICLE_PART_REMOVE,
+    N::GET_CLOSEST_VEHICLE,
+];
 const VEH: [N; 2] = [N::PLAYER_PED_ID, N::GET_VEHICLE_PED_IS_USING];
 const PLACE: [N; 4] = [
     N::PLAYER_PED_ID,
@@ -302,6 +321,7 @@ pub fn natives(m: M) -> Vec<N> {
             N::SET_VEHICLE_FORWARD_SPEED,
         ]),
         M::Nitrous => v(&[N::VEHICLE_PART_ADD, N::NITRO_FILL]),
+        M::SpawnClean | M::RemoveTracker | M::Register => v(&CLEAN),
         M::Forward50 | M::Up10 | M::Down10 => PLACE.to_vec(),
         M::GoOther => [
             PLACE.as_slice(),
@@ -378,6 +398,13 @@ static JUGGER_LOGS: AtomicU32 = AtomicU32::new(0);
 static JUGGER_ERRS: AtomicU32 = AtomicU32::new(0);
 static JUGGER: Mutex<(f32, Vec<(H, u64)>)> = Mutex::new((0.0, Vec::new()));
 static JUMPED: AtomicBool = AtomicBool::new(false);
+/// Clean spawned cars: on until the menu turns it off.
+static SPAWN_CLEAN: AtomicBool = AtomicBool::new(true);
+
+/// Whether trainer-spawned vehicles are cleaned when they show up.
+pub fn spawn_clean() -> bool {
+    SPAWN_CLEAN.load(Ordering::Relaxed)
+}
 /// Fast run and slow motion done by ViceMenu's natives ([`super::viper::fallback`]): given every update while on,
 /// as ViceMenu does (`menu.cpp:310, 313`); the game sets them back otherwise.
 pub static FAST_RUN_HELD: AtomicBool = AtomicBool::new(false);
@@ -462,6 +489,7 @@ pub fn value(m: M) -> Value {
         return Value::Bool(ON[i].load(Ordering::Relaxed));
     }
     match m {
+        M::SpawnClean => Value::Bool(spawn_clean()),
         M::Gravity | M::Lights | M::Population => Value::Index(num(m) as usize),
         _ if number_slot(m).is_some() => Value::Number(f64::from(num(m))),
         _ => Value::None,
@@ -475,6 +503,13 @@ pub fn ask(m: M, value: Value) -> Result<bool, String> {
             return Err("an attribute takes a number".into());
         };
         ATTR[c * 4 + a].store(v.clamp(0.0, 100.0) as u32, Ordering::Relaxed);
+        return Ok(true);
+    }
+    if m == M::SpawnClean {
+        let Value::Bool(want) = value else {
+            return Err("this row is on or off".into());
+        };
+        SPAWN_CLEAN.store(want, Ordering::Relaxed);
         return Ok(true);
     }
     if let Some(i) = slot(m) {
@@ -560,6 +595,42 @@ fn key_down(vk: u8) -> bool {
         false
     }
 }
+
+/// What a clean reads of a vehicle (for the log).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VehicleState {
+    pub stolen: Option<bool>,
+    pub sprayable: Option<bool>,
+    pub lock: Option<i32>,
+    pub tracker: Option<u32>,
+}
+
+impl std::fmt::Display for VehicleState {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        fn or_q<T: std::fmt::Display>(v: Option<T>) -> String {
+            v.map_or_else(|| "?".to_owned(), |v| v.to_string())
+        }
+        write!(
+            out,
+            "(stolen {}, sprayable {}, lock {}, tracker part {})",
+            or_q(self.stolen),
+            or_q(self.sprayable),
+            or_q(self.lock),
+            self.tracker
+                .map_or_else(|| "?".to_owned(), |p| format!("{p:#010x}"))
+        )
+    }
+}
+
+/// Whether a value read as a part looks like a part hash (not 0, a flag or a small count).
+pub fn looks_like_part(v: u32) -> bool {
+    v > 0xFFFF && v != nat::TRACKER_CATEGORY
+}
+
+/// How far from the spawned vehicle's place its reference is looked for.
+const SPAWN_CLEAN_RADIUS: f32 = 3.0;
+/// How near that reference's own position must be to the spawned car's for it to count as the same car.
+const SPAWN_CLEAN_MATCH: f32 = 1.5;
 
 fn nonzero(h: H) -> Option<H> {
     (h != [0, 0]).then_some(h)
@@ -736,6 +807,122 @@ impl Game {
             self.call(N::SET_VEHICLE_DIRT_LEVEL, &[v[0], v[1], f(0.0)])?;
         }
         Ok(())
+    }
+
+    /// What a clean reads of a vehicle, each `None` if its native failed.
+    ///
+    /// # Safety
+    /// As [`Game::call`].
+    unsafe fn vehicle_state(&self, v: H) -> VehicleState {
+        let b = |r: Result<[u64; 4], String>| r.ok().map(|o| o[0] & 0xFF != 0);
+        // SAFETY: forwarded; each takes the vehicle (and the part category).
+        unsafe {
+            VehicleState {
+                stolen: b(self.call(N::IS_VEHICLE_STOLEN, &[v[0], v[1]])),
+                sprayable: b(self.call(N::IS_VEHICLE_SPRAYABLE, &[v[0], v[1]])),
+                lock: self
+                    .call(N::GET_VEHICLE_DOOR_LOCK_STATUS, &[v[0], v[1]])
+                    .ok()
+                    .map(|o| out_i(&o)),
+                tracker: self
+                    .call(
+                        N::VEHICLE_PART_IN,
+                        &[v[0], v[1], u64::from(nat::TRACKER_CATEGORY)],
+                    )
+                    .ok()
+                    .map(|o| o[0] as u32),
+            }
+        }
+    }
+
+    /// Marks a vehicle not stolen and owned by the player (fro-trainer's "Mark as owned, not stolen",
+    /// `samples/trainer/trainer.hpp:1924-1929`), unlocks it (ViceMenu menu.cpp:491) and removes the tracker part,
+    /// logging what it read before and after with `spawnclean:`.
+    ///
+    /// # Safety
+    /// As [`Game::call`].
+    pub(super) unsafe fn clean_vehicle(&self, v: H, why: &str) -> Result<String, String> {
+        // SAFETY: forwarded; natives with their NativeDB slots.
+        unsafe {
+            let before = self.vehicle_state(v);
+            self.call(N::SET_VEHICLE_IS_STOLEN, &[v[0], v[1], 0])?;
+            self.call(N::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER, &[v[0], v[1], 1])?;
+            self.call(N::SET_VEHICLE_DOORS_LOCKED, &[v[0], v[1], 1])?;
+            let mut removed = vec![nat::TRACKER_PART];
+            if let Some(part) = before.tracker.filter(|p| looks_like_part(*p)) {
+                removed.insert(0, part);
+            }
+            removed.dedup();
+            for part in &removed {
+                self.call(N::VEHICLE_PART_REMOVE, &[v[0], v[1], u64::from(*part)])?;
+            }
+            let after = self.vehicle_state(v);
+            let parts = removed
+                .iter()
+                .map(|p| format!("{p:#010x}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let line = format!(
+                "spawnclean: {why}: set not stolen, owned by the player, unlocked; tracker parts removed: {parts}; before {before}; after {after}"
+            );
+            log(&line);
+            Ok(line)
+        }
+    }
+
+    /// The trainer-spawned vehicle at `at` (just found and placed by the spawn watch), cleaned if Clean spawned cars
+    /// is on. Never fails the spawn: what went wrong is logged.
+    ///
+    /// # Safety
+    /// As [`Game::call`].
+    pub(super) unsafe fn clean_spawned(&self, at: Option<[f32; 3]>, frame: u64) {
+        if !spawn_clean() {
+            log(&format!(
+                "update {frame}: spawnclean: off; the spawned vehicle is left as the game made it"
+            ));
+            return;
+        }
+        if let Some(why) = missing_of(self, &CLEAN) {
+            log(&format!("update {frame}: spawnclean: skipped: {why}"));
+            return;
+        }
+        let Some(at) = at else {
+            log(&format!(
+                "update {frame}: spawnclean: skipped: the spawned vehicle's position did not read"
+            ));
+            return;
+        };
+        // SAFETY: forwarded.
+        let Some(v) = (unsafe { self.closest_vehicle(at, SPAWN_CLEAN_RADIUS) }) else {
+            log(&format!(
+                "update {frame}: spawnclean: skipped: no vehicle reference found at the spawned vehicle's place"
+            ));
+            return;
+        };
+        // SAFETY: forwarded; only the car found at the spawned car's own place is touched, never the player's.
+        let own = unsafe { self.ped_h().ok().and_then(|me| self.vehicle_h(me)) };
+        if own == Some(v) {
+            log(&format!(
+                "update {frame}: spawnclean: skipped: the vehicle found is the one you are in, not the spawned one"
+            ));
+            return;
+        }
+        // SAFETY: forwarded.
+        match unsafe { self.coords_of(v) } {
+            Ok(there)
+                if len3([there[0] - at[0], there[1] - at[1], there[2] - at[2]])
+                    <= SPAWN_CLEAN_MATCH => {}
+            other => {
+                log(&format!(
+                    "update {frame}: spawnclean: skipped: the vehicle found is not at the spawned car's place ({other:?})"
+                ));
+                return;
+            }
+        }
+        // SAFETY: forwarded.
+        if let Err(why) = unsafe { self.clean_vehicle(v, "spawned vehicle") } {
+            log(&format!("update {frame}: spawnclean: failed: {why}"));
+        }
     }
 
     /// Does a v0.4.0 row once (an action, a number given, a toggle switched on).
@@ -992,6 +1179,32 @@ impl Game {
                 M::Attribute(c, a) => {
                     let rank = ATTR[c * 4 + a].load(Ordering::Relaxed).min(100);
                     self.set_attribute(c, a, rank)
+                }
+                M::SpawnClean => {
+                    let line = format!(
+                        "spawnclean: {} (vehicles the trainer spawns are cleaned when they show up)",
+                        if spawn_clean() { "on" } else { "off" }
+                    );
+                    log(&line);
+                    Ok(line)
+                }
+                M::RemoveTracker | M::Register => {
+                    let (_, v) = self.need_vehicle()?;
+                    let what = if m == M::Register {
+                        "register"
+                    } else {
+                        "remove tracker"
+                    };
+                    let line = self.clean_vehicle(v, what)?;
+                    knobs::notify(
+                        if m == M::Register {
+                            "Vehicle cleaned (owned, not stolen, tracker removal asked): now drive into a Paint & Spray to register it"
+                        } else {
+                            "Tracker removal asked of the game (see ghst-trainer.log)"
+                        },
+                        false,
+                    );
+                    Ok(line)
                 }
                 // Toggles and per-frame numbers: switched on here, kept up in [`Game::keep_more`].
                 _ => {

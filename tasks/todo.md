@@ -1,3 +1,133 @@
+# v0.4.7: live preview box (feasibility) and clean spawned cars
+
+## Step 1: preview box feasibility (acedeeno: a live 3D preview of anything that can be spawned, under the menu)
+
+Verdict: **a true preview rendered inside a 2D box under the menu is not possible with what we have.** A world-placed
+"window" preview is possible in principle but needs in-game probes before it is built. Nothing was built for the
+preview in v0.4.7.
+
+Why (evidence, NativeDB `natives-1794606036.json`, line : name : hash : confidence):
+- No render-target or off-screen natives. There is no REGISTER_NAMED_RENDERTARGET, GET_NAMED_RENDERTARGET_RENDER_ID,
+  DRAW_SPRITE or CREATE_CAM-to-texture path in the 6829 natives. Only `1143 SET_TEXT_RENDER_ID 0xD72A98A81AAF321E`
+  (corroborated) exists, with nothing to get an id from. GHST draws its own panel (`leonida-menu/src/paint.rs`), so it
+  cannot draw a game model into that panel without a render target.
+- Script cameras exist and are corroborated: `86 CREATE_CAMERA 0x15B993B9A8320786`, `87 CREATE_CAMERA_WITH_PARAMS
+  0xD81D29F467466460`, `914 SET_CAM_ACTIVE 0x9EC7FF3778D6A435`, `847 RENDER_SCRIPT_CAMS 0x1B6BD1B0CCD7EE98`,
+  `793 POINT_CAM_AT_ENTITY 0xF8B2C59E03D79819`, `122 DESTROY_CAM 0x2802AEBAB1981F49`. Z-ROX shows them working in game
+  (`docs/writing-a-mod.md:396-412`, `mods/examples/first-person-toggle`). But a script camera takes the **whole
+  screen**, not a box. That would be a showroom view, not a preview under the menu.
+- Spawning a real preview entity for each highlighted row:
+  - Vehicles: GHST's only working path is the title's cheat spawn (`game_actions.rs:772-826`). It gives no handle, it
+    places the car itself, and it needs a 2 s model hold. Every highlight would spawn a real car (with the tracker
+    problem below). `VI_CREATE_VEHICLE_ASYNC 0xE964952958DEF7B3` (line 1451) is inferred-medium with 14 unknown
+    ("any") arguments. Not safe to call blind.
+  - Peds: `create_ped` (VIper engine sites, `viper_port.rs:1000-1076`) works but needs the model loaded first
+    (`REQUEST_MODEL 0x9DB903CF05D701C5` line 856 and `HAS_MODEL_LOADED 0x622A2E49ED7C4747` line 476, both
+    corroborated). Cleanup is `Engine::PedDelete`.
+  - Props: `create_object` (`Engine::ObjectCreateAt`) works, but GHST has **no object delete**: no engine site, and
+    `DELETE_OBJECT 0x78DD3D9C6CE6EBD9` (line 118, corroborated) needs a script handle GHST cannot get from a
+    pointer. A preview prop would leak on every row change.
+  - Weapons: no weapon-object creator is in the table (no CREATE_WEAPON_OBJECT), so there is nothing to preview.
+- Entity state natives that a preview would use are all corroborated: `186 FREEZE_ENTITY_POSITION
+  0x294E68AB82610485`, `969 SET_ENTITY_COLLISION 0xF6BAC47309907DF6` and `961 SET_ENTITY_ALPHA 0xE2618458F20896D4`
+  (both seen working by fro-trainer, coverage.md:230-232), `976 SET_ENTITY_HEADING 0xBA3B9AE430D463F9`,
+  `972 SET_ENTITY_COORDS_NO_OFFSET 0x53E25C7ADC65CCAE`, `963 SET_ENTITY_AS_MISSION_ENTITY 0xF7D1A79123E63D77`,
+  `115 DELETE_ENTITY 0x42E65B68B32C7387`, `120 DELETE_VEHICLE 0x73B58F071DF56F62`, `119 DELETE_PED
+  0x066C9A3A33F10EBF`, `1019 SET_MODEL_AS_NO_LONGER_NEEDED 0xD742B065B5269106`, `313 GET_MODEL_DIMENSIONS
+  0x2FAB58182347222A`, `264-266 GET_FINAL_RENDERED_CAM_COORD/FOV/ROT`.
+- No reference trainer has a preview. VIper, KillianG, fro-trainer, ViceMenu and gta6master have none. jamubc's
+  `examples/preview.rs` renders the *menu* off-line, not a game model.
+
+The one credible design (for a later version, after probes):
+- "Window" preview: the box under the menu is drawn as a frame with a see-through middle. A frozen, collision-off,
+  rotating preview entity is placed in the world on the camera ray through the box centre. Its distance is fitted
+  from GET_MODEL_DIMENSIONS and the rendered camera FOV, so it appears inside the box.
+- Limits: the world shows behind it; walls can hide it; a car needs about 15-20 m to fit a box 1/5 of the screen
+  wide. Peds and vehicles only, with props and weapons showing "No preview".
+
+Plan (each needs an in-game probe first; none done):
+- [ ] Probe 1: can GHST turn a pointer it spawned (create_ped, the spawn watch's vehicle) into a script handle?
+      GET_CLOSEST_VEHICLE at the vehicle's own place works for vehicles (used by Clean spawned cars below). Peds need
+      a similar way. Verify: log the handle and GET_ENTITY_COORDS of it matching the pointer's position.
+- [ ] Probe 2: FREEZE_ENTITY_POSITION + SET_ENTITY_COLLISION(off) + SET_ENTITY_HEADING each frame on a spawned car.
+      Verify: the car turns in place, with no physics and nothing hits it, for 60 s.
+- [ ] Probe 3: delete on row change and on menu close (Engine::VehicleDelete / Engine::PedDelete); 100 changes in a
+      row. Verify: the pool counts in the log go back to the start value; no crash.
+- [ ] Probe 4: model never loads (bad hash). Verify: the box shows "No preview" after the wait (MODEL_WAIT); nothing
+      is spawned; log `preview: model ... did not load`.
+- [ ] Probe 5: the screen-ray placement with GET_FINAL_RENDERED_CAM_*. Verify by a screenshot: the entity sits in the
+      box at 1080p and 1440p.
+- [ ] Then build behind a default-on toggle with `preview:` logs, green + orange stars, the box styled with the
+      existing Afterimage palette/borders/fonts.
+- [ ] Risks to keep in the plan: pool limits (one preview entity at most, deleted before the next); the cheat spawn
+      giving a tracked/stolen car; the 2 s model hold making browsing laggy; occlusion; a preview left behind if the
+      DLL unloads (delete on unload too).
+
+## Read-only scan: trackers, keys, locks, ignition, hotwire (for "tracker removal" and "key cloner")
+
+NativeDB line : name : hash : confidence. "Seen" means fro-trainer's coverage.md saw it work in game.
+- Locks:
+  - `1176 SET_VEHICLE_DOORS_LOCKED 0xF8A2AA2669087595` corroborated, seen (coverage.md:241). GHST already uses it.
+  - `421 GET_VEHICLE_DOOR_LOCK_STATUS 0xB0DB962C379802EB` corroborated, seen (coverage.md:222).
+  - `1177 SET_VEHICLE_DOORS_LOCKED_FOR_ALL_PLAYERS 0x56B70723DC7E6882` corroborated.
+  - `1178 SET_VEHICLE_DOORS_LOCKED_FOR_PLAYER 0x047290F0CA65715E` corroborated (argument types unknown).
+  - `1201 SET_VEHICLE_INDIVIDUAL_DOORS_LOCKED 0x6A33BF09560E28AE` corroborated.
+  - `425 GET_VEHICLE_INDIVIDUAL_DOOR_LOCK_STATUS 0xE972168150B97EF6` inferred-medium.
+  - `420 GET_VEHICLE_DOORS_LOCKED_FOR_PLAYER 0xBE533EC3A71E2B6E` inferred-medium.
+  - `949 SET_DONT_ALLOW_PLAYER_TO_ENTER_VEHICLE_IF_LOCKED_FOR_PLAYER 0x36FC48F69C23E0DD` corroborated.
+  - `648 IS_PED_TRYING_TO_ENTER_A_LOCKED_VEHICLE 0x201A0973BB2D72A2` corroborated.
+- Stolen / owned:
+  - `1206 SET_VEHICLE_IS_STOLEN 0x200DA36593CD037E` corroborated.
+  - `708 IS_VEHICLE_STOLEN 0x14E9193CDDCCA2CF` inferred-medium.
+  - `1196 SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER 0x12C6863A44A5C057` corroborated.
+  - `1215 SET_VEHICLE_NOT_STEALABLE_AMBIENTLY 0xA654094DF6368F51` corroborated.
+  - fro-trainer has a "Mark as owned, not stolen" row using both setters (`trainer.hpp:1924-1929`). It is not in its
+    coverage list (not seen).
+- Ignition: `1187 SET_VEHICLE_ENGINE_ON 0x3465D18749B305EB` corroborated; `1207
+  SET_VEHICLE_KEEP_ENGINE_ON_WHEN_ABANDONED 0x17C5DC7CEAB64580` corroborated.
+- Hotwire and keys: **no native**. There is no SET_VEHICLE_NEEDS_TO_BE_HOTWIRED or IS_VEHICLE_..._HOTWIRED in the
+  6829, and no key or keyfob native. GET_KEY_FOR_ENTITY_IN_ROOM and GET_ROOM_KEY_FROM_ENTITY are interiors. A key
+  cloner would need the game's script data (unknown).
+- Tracker: there is no named tracker native. Evidence that the tracker is a **vehicle part**:
+  - The game scripts' literal "tracker" (joaat `0x8C570222`; modpapi `names/script_hashes.tsv:5066`, 74 uses in 30
+    programs) sits next to `_0x5F92584040AFFA8B` (line 3304, unnamed; entity, int -> int) and `_0xBAF45734DD937C4E`
+    (line 4936).
+  - "integrated_tracker" (`0x3A402C7E`, tsv:2051, 22 uses in 14 programs) sits next to `_0xBAF45734DD937C4E` and
+    `_0xF8D9720AB9633C40`.
+  - gta6master (MIT, `src/trainer_features.cpp:36`) uses those two as `mod_remove` and `mod_add`, the vehicle part
+    remover and adder (GHST's nitrous uses them already).
+  - Confidence: inferred (literal co-occurrence plus a known part API), not seen in game.
+- Blips (a map tracker icon could also be a blip): `199 GET_BLIP_FROM_ENTITY 0x4292902F92D3BE57` corroborated (takes
+  entity + a hash, meaning unknown), `812 REMOVE_BLIP 0xB8555AB50D3C3625` corroborated, `DOES_BLIP_EXIST
+  0xBF7F4C4E327D05E8` corroborated, `BLIP_ADD_FOR_ENTITY 0x2591839EDC08B3D0` corroborated (first argument a blip-type
+  hash). Not used: without the tracker's blip-type hash this would be a guess.
+- Decorators (script flags on entities): `103 DECOR_EXIST_ON`, `104 DECOR_GET_BOOL`, `105 DECOR_GET_INT`, `109
+  DECOR_REMOVE` corroborated; setters guide-order-conflict. The decor names the scripts use for vehicles are unknown.
+- Paint & Spray: `707 IS_VEHICLE_SPRAYABLE 0x72A056E47F0055EC` inferred-medium (read only). There is no registration
+  native; the literal "register" (`0x344F0278`, tsv:1842) has 2 uses and no natives next to it; "respray"
+  (`0x3DA728A6`, tsv:2158) is a ped blackboard flag.
+
+## v0.4.7 build: clean spawned cars (acedeeno: spawned cars show a tracker icon and can't be registered at Paint & Spray)
+
+- [x] `more.veh_spawn_clean` "Clean spawned cars" (toggle, **on by default**; green + orange). When the spawn watch
+      finds and places a trainer-spawned car (`ground.rs` `keep_spawn`), GHST gets its handle with
+      GET_CLOSEST_VEHICLE at the car's own place (3 m). It then calls SET_VEHICLE_IS_STOLEN(false),
+      SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER(true) and SET_VEHICLE_DOORS_LOCKED(1). It removes the tracker part: the
+      part read in the "tracker" category if it looks like a hash, and "integrated_tracker". It logs `spawnclean:`
+      with the before and after state (stolen, sprayable, lock, tracker part).
+      Verify in game: spawn a car; no tracker icon; the log line shows `stolen false` after and the tracker part
+      changed; Paint & Spray accepts it for registration.
+- [x] `more.veh_remove_tracker` "Remove tracker" (action, green + orange): the same clean on the car you're in.
+      Verify: on a car with the tracker icon (a stolen or spawned car), the icon goes; log `spawnclean: remove tracker`.
+- [x] `more.veh_register` "Register vehicle" (action, green + orange): the same clean, then a note to drive into a
+      Paint & Spray. No native registers a car; the game does that at the shop. Verify: after it, Paint & Spray
+      offers registration.
+- [x] Tests: `the_clean_car_rows_are_on_the_vehicle_page_with_both_stars` (leonida-menu);
+      `the_tracker_hashes_are_the_scripts_literals` (ghst-trainer, Windows CI).
+- [ ] In-game confirmation of all three (acedeeno). If the tracker icon stays, the next step is the blip path
+      (GET_BLIP_FROM_ENTITY with the blip-type hash, once found).
+
+
 # v0.4.0: all features, money, fixes (acedeeno: "i want all the features ... money features too", "include all the fixes too")
 
 Ground rules: every native id / RVA re-checked in the cloned sources (ViceHook `data/natives-1794606036.json`,
