@@ -17,19 +17,19 @@
 //! and given up after 5 s without the balance moving, or at the game's $20,000 cash limit. Every step goes to
 //! `ghst-trainer.log`.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use leonida_menu::knobs;
 use leonida_menu::model::Value;
-use leonida_menu::tree::MONEY_AMOUNTS;
+use leonida_menu::tree::MONEY_PRESETS;
 use leonida_sites::natives::functions_of;
 use leonida_sites::pe::{ImageInfo, SectionInfo};
 
 mod wallet;
 
-pub use wallet::{MAX_CASH, missing_here as set_cash_missing};
+
 
 use super::Game;
 use super::nat::N;
@@ -79,6 +79,12 @@ pub fn top_up(balance: i64, asked: i64, cap: i64) -> Result<i64, i64> {
     }
 }
 
+/// Whether adding `asked` to `balance` would pass the cash limit `cap` in force, so the wallet limit must be
+/// lifted first.
+pub fn needs_lift(balance: i64, asked: i64, cap: i64) -> bool {
+    cap <= CASH_CAP && balance.saturating_add(asked.max(0)) > CASH_CAP
+}
+
 fn at_cap(balance: i64, cap: i64) -> String {
     if cap > CASH_CAP {
         format!("the player already carries ${balance}, the raised wallet limit of ${cap}")
@@ -93,7 +99,6 @@ const SCN_MEM_EXECUTE: u32 = 0x2000_0000;
 const SCN_MEM_READ: u32 = 0x4000_0000;
 
 static GATE: OnceLock<Result<(), String>> = OnceLock::new();
-static AMOUNT: AtomicUsize = AtomicUsize::new(0);
 static BUSY: AtomicBool = AtomicBool::new(false);
 /// Player > Money > No wallet limit is on and the wallet limit entry was lifted.
 static NO_LIMIT: AtomicBool = AtomicBool::new(false);
@@ -367,12 +372,20 @@ pub unsafe fn check(base: usize, info: &ImageInfo) {
 }
 
 pub fn ours(id: &str) -> bool {
-    id == "money.amount" || id == "money.give" || id == SET_CASH || id == NO_LIMIT_ROW
+    preset(id).is_some() || id == "money.status"
+}
+
+/// The amount of a Money preset button (`money.add.<amount>`).
+pub fn preset(id: &str) -> Option<u32> {
+    MONEY_PRESETS
+        .iter()
+        .find(|(row, _, _)| *row == id)
+        .map(|&(_, _, amount)| amount as u32)
 }
 
 pub fn missing(game: &Game) -> Result<(), String> {
     if !super::viper::config().money {
-        return Err("ONLINE/RISKY, off: put money = yes under [risky] in ghst-trainer.ini to allow it (story mode only; it changes your save).".into());
+        return Err("ONLINE/RISKY, off: money = no is set under [risky] in ghst-trainer.ini; remove it or set money = yes to allow it (story mode only; it changes your save).".into());
     }
     match GATE.get() {
         Some(Ok(())) => {}
@@ -387,49 +400,27 @@ pub fn missing(game: &Game) -> Result<(), String> {
     Ok(())
 }
 
-pub fn value(id: &str) -> Option<Value> {
-    (id == "money.amount").then(|| Value::Index(AMOUNT.load(Ordering::Relaxed)))
-}
-
-/// Player > Money > Set cash past $20,000 ([`wallet`]).
-pub const SET_CASH: &str = "money.set";
-/// Player > Money > No wallet limit ([`wallet`]).
-pub const NO_LIMIT_ROW: &str = "money.no_limit";
-
 /// What a Money row asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ask {
     /// Add money: the game's reward, up to the cash limit.
     Grant(u32),
-    /// Set cash: the cash item's amount written, up to [`MAX_CASH`].
-    Write(u32),
-    /// No wallet limit: the cash definition's wallet limit lifted (on) or put back (off).
-    Limit(bool),
+    /// Wallet & bank status: the balances read.
+    Status,
 }
 
 /// What `id` asks for, if anything.
-pub fn apply(id: &str, value: Value) -> Result<Option<Ask>, String> {
-    match (id, value) {
-        ("money.amount", Value::Index(i)) => {
-            AMOUNT.store(i.min(MONEY_AMOUNTS.len() - 1), Ordering::Relaxed);
-            Ok(None)
+pub fn apply(id: &str, _value: Value) -> Result<Option<Ask>, String> {
+    if let Some(amount) = preset(id) {
+        if BUSY.load(Ordering::Relaxed) {
+            return Err("Money is still being added; wait for it to finish.".into());
         }
-        (NO_LIMIT_ROW, Value::Bool(on)) => Ok(Some(Ask::Limit(on))),
-        ("money.give" | SET_CASH, _) => {
-            if BUSY.load(Ordering::Relaxed) {
-                return Err("Money is still being added; wait for it to finish.".into());
-            }
-            let (_, amount) =
-                MONEY_AMOUNTS[AMOUNT.load(Ordering::Relaxed).min(MONEY_AMOUNTS.len() - 1)];
-            let amount = amount as u32;
-            Ok(Some(if id == SET_CASH {
-                Ask::Write(amount)
-            } else {
-                Ask::Grant(amount)
-            }))
-        }
-        _ => Ok(None),
+        return Ok(Some(Ask::Grant(amount)));
     }
+    if id == "money.status" {
+        return Ok(Some(Ask::Status));
+    }
+    Ok(None)
 }
 
 pub fn busy() -> bool {
@@ -528,7 +519,7 @@ impl Game {
         cash.expected = expected;
         cash.at = Instant::now();
         log(&format!(
-            "update {frame}: money (ONLINE/RISKY): batch ${amount} sent as transaction {transaction:#x}; balance ${before}, waiting for ${expected}; ${} left after it",
+            "update {frame}: money: batch ${amount} sent as transaction {transaction:#x}; balance ${before}, waiting for ${expected}; ${} left after it",
             cash.remaining
         ));
         Ok(())
@@ -552,6 +543,20 @@ impl Game {
                     return Err("the player's inventory was not given".to_owned());
                 }
                 let balance = self.balance(owner).ok_or("the balance does not read")?;
+                log(&format!(
+                    "money: +${amount} asked for; wallet (cash) before ${balance}"
+                ));
+                // v0.5.0: past the game's $20,000 wallet limit, lift it first, with the No wallet limit row's safe
+                // write (only from $20,000 or the raised value).
+                if needs_lift(balance, i64::from(amount), cap_now()) {
+                    match self.set_wallet_limit(true, frame) {
+                        Ok(line) => log(&format!("money: wallet limit lifted first: {line}")),
+                        Err(why) => {
+                            log(&format!("money: wallet limit not lifted: {why}"));
+                            return Err(format!("the wallet limit could not be lifted ({why})"));
+                        }
+                    }
+                }
                 let cap = cap_now();
                 let total = top_up(balance, i64::from(amount), cap).map_err(|b| at_cap(b, cap))?;
                 if total == 0 {
@@ -566,7 +571,7 @@ impl Game {
                     total,
                 };
                 log(&format!(
-                    "update {frame}: money (ONLINE/RISKY): ${amount} asked for, balance ${balance}; adding ${total} (up to the ${cap} cash limit) in {} batches; inventory {owner:#x}",
+                    "update {frame}: money: ${amount} asked for, balance ${balance}; adding ${total} (up to the ${cap} cash limit) in {} batches; inventory {owner:#x}",
                     batches(total).len()
                 ));
                 self.submit(&mut cash, frame)?;
@@ -576,10 +581,10 @@ impl Game {
         };
         match started {
             Ok(total) if i64::from(amount) > total => Ok(format!(
-                "money (ONLINE/RISKY): adding ${total}, up to the ${} cash limit",
+                "money: adding ${total}, up to the ${} cash limit",
                 cap_now()
             )),
-            Ok(total) => Ok(format!("money (ONLINE/RISKY): adding ${total}")),
+            Ok(total) => Ok(format!("money: adding ${total}")),
             Err(why) => {
                 BUSY.store(false, Ordering::Relaxed);
                 Err(format!("Money not added: {why}."))
@@ -598,7 +603,7 @@ impl Game {
             return;
         };
         let end = |line: String, warn: bool| {
-            log(&format!("update {frame}: money (ONLINE/RISKY): {line}"));
+            log(&format!("update {frame}: money: {line}"));
             knobs::notify(format!("Money: {line}"), warn);
             BUSY.store(false, Ordering::Relaxed);
         };

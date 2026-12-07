@@ -81,17 +81,22 @@ const PALETTE_LABELS: [&str; 8] = {
 };
 pub const TINT_LABELS: [&str; 4] = ["None", "Light", "Dark", "Limo"];
 /// Money amounts for Player > Money (ONLINE/RISKY).
-pub const MONEY_AMOUNTS: [(&str, i64); 4] = [
-    ("$10,000", 10_000),
-    ("$100,000", 100_000),
-    ("$1,000,000", 1_000_000),
-    ("$10,000,000", 10_000_000),
+/// Player > Money: the preset buttons (acedeeno, v0.5.0): (row id, label, amount). Each adds its amount at once.
+pub const MONEY_PRESETS: [(&str, &str, i64); 8] = [
+    ("money.add.10000", "+$10,000", 10_000),
+    ("money.add.20000", "+$20,000", 20_000),
+    ("money.add.30000", "+$30,000", 30_000),
+    ("money.add.40000", "+$40,000", 40_000),
+    ("money.add.100000", "+$100,000", 100_000),
+    ("money.add.200000", "+$200,000", 200_000),
+    ("money.add.500000", "+$500,000", 500_000),
+    ("money.add.1000000", "+$1,000,000", 1_000_000),
 ];
+
 /// Help of the neon rows, which are dimmed: the game's native table has no neon enable or colour native.
 const NEON_WHY: &str = "Dimmed until verified: this game's native table (NativeDB 1.0.2.1) has no native to turn a neon zone on or to set a neon colour (only SUPPRESS_NEONS_ON_VEHICLE, which hides neons). Front, sides and rear need three such natives.";
 /// Help of the light colour row, dimmed after v0.4.2's crash.
 const LIGHT_WHY: &str = "Dimmed: it set the headlight colour (not neon) through an unverified native, and the game crashed after the fifth change in v0.4.2.";
-const MONEY_LABELS: [&str; 4] = ["$10,000", "$100,000", "$1,000,000", "$10,000,000"];
 /// gta6master's attribute names (`src/app.cpp:528`), in its order.
 pub const ATTRIBUTE_LABELS: [&str; 4] = ["Health", "Stamina", "Melee", "Focus"];
 /// ViceMenu's cheat weapon sets (`menu/menu.cpp:110-112`): row id, label, the collection's name.
@@ -445,7 +450,7 @@ pub fn pages() -> Vec<Page> {
         "Player",
         vec![
             action("player.heal", "Heal", "Full health and vitals (the game's natives; the health cheat if they did not fill it).").new_test(),
-            toggle("player.god", "God mode", "You take no damage from anything. Hotkey Shift+F10 (VIper: F9).").new_test(),
+            toggle("player.god", "God mode", "You take no damage from anything. Hotkey Shift+F10 (VIper: F9).").new_ok().new_test(),
             toggle("player.ammo", "Infinite ammo", "No reloading, and ammo never runs out.").new_test(),
             toggle("player.stamina", "Infinite stamina", "Sprint and swim without tiring."),
             toggle("player.fast_run", "Fast run", "Sprint half again as fast.").new_test(),
@@ -475,6 +480,15 @@ pub fn pages() -> Vec<Page> {
             )
             .new_test(),
             action("player.clear_wanted", "Clear wanted level", "Lose the police at once. Hotkey Shift+F5 (VIper: F7).").new_test(),
+            action(
+                "player.heat_clear",
+                "Clear wanted level and heat",
+                "Loses the police and clears the heat: your police incident, the law's records on you and your vehicle, and police reports (worldsmith by worldsmithh's way).",
+            )
+            .new_ok()
+            .new_test(),
+            action("player.wanted_plus", "+1 star", "One more star, up to 6.").new_ok().new_test(),
+            action("player.wanted_max", "Max wanted", "6 stars.").new_ok().new_test(),
             toggle("player.never_wanted", "Never wanted", "The police never come after you. Hotkey Shift+F6 (VIper: F8).").new_test(),
             Item::header("hdr.player.more", "More (v0.4.0)"),
             toggle("more.invisible", "Invisible", "Nobody sees you.").new_ok(),
@@ -488,7 +502,7 @@ pub fn pages() -> Vec<Page> {
             toggle("more.explosive", "Explosive bullets", "What you shoot at blows up.").new_ok(),
             toggle("more.one_shot", "One-shot kills", "People you shoot at go down at once.").new_ok(),
             page("go.attributes", "Attributes", "Lucia's and Jason's attribute ranks (gta6master's way).", ATTRIBUTES).new_test(),
-            page("go.money", "Money (ONLINE/RISKY)", "Off unless money = yes under [risky] in ghst-trainer.ini.", MONEY).new_test(),
+            page("go.money", "Money (ONLINE/RISKY)", "Preset amounts, added at once; past $20,000 the wallet limit is lifted first. On unless money = no under [risky] in ghst-trainer.ini.", MONEY).new_test(),
         ],
         false,
     );
@@ -537,6 +551,13 @@ pub fn pages() -> Vec<Page> {
                 "Teleport to waypoint",
                 "Takes you to the waypoint on your map.",
             ),
+            action(
+                "teleport.vehicle_waypoint",
+                "Teleport vehicle to waypoint",
+                "While you are driving a land vehicle (car, bike, motorcycle, truck; not a boat, aircraft or train): moves the vehicle with you inside to the nearest road node to your map waypoint, facing the road, on the ground, at speed 0. Says so if there is no waypoint, you are not driving a land vehicle, or no road is found (then it does not move you). Logged with tpveh: lines.",
+            )
+            .new_ok()
+            .new_test(),
             action("teleport.save", "Save position", "Remember where you are."),
             action(
                 "teleport.load",
@@ -739,6 +760,13 @@ pub fn pages() -> Vec<Page> {
                 "Allow mission script patches",
                 "Off by default. Skip mission and Skip checkpoint on fail patch story-script bytes and can clash with other mods.",
             ),
+            toggle(
+                "settings.previews",
+                "Previews",
+                "On by default. While a vehicle list row is highlighted, a frozen copy of that vehicle floats a few metres in front of you, without collision and spinning slowly. It is swapped as you move through the list and removed when you leave the list, close the menu, move or get in a vehicle. Not in a vehicle, in a cutscene, or for weapons. Logged with preview: lines.",
+            )
+            .new_ok()
+            .new_test(),
             action(
                 "settings.hotkeys",
                 "Hotkeys",
@@ -889,12 +917,27 @@ pub fn pages() -> Vec<Page> {
     };
     pages[MONEY] = Page {
         title: "Money",
-        items: vec![
-            Item::new("money.amount", "Amount", "How much Add money or Set cash adds (Add money: batches of at most $100,000, each checked).", Kind::Choice(&MONEY_LABELS)).new_test(),
-            action("money.give", "Add money (ONLINE/RISKY)", "Story wallet through the game's inventory reward (gta6master's way), up to the game's $20,000 cash limit. Off unless money = yes under [risky] in ghst-trainer.ini; every step is logged. Single player only.").new_test(),
-            action("money.set", "Set cash past $20,000 (RISKY)", "BACK UP YOUR SAVE FIRST. Writes the cash amount itself (KillianG's way): adds Amount, up to $2,000,000. The game may reset or refuse cash over $20,000 (not tried in game yet); GHST reads it back 5 s later. Off unless money = yes; story mode only (Jason or Lucia); every step is logged.").new_ok().new_test(),
-            toggle("money.no_limit", "No wallet limit (RISKY)", "BACK UP YOUR SAVE FIRST. Lifts the game's wallet limit for cash on hand from $20,000 to $2,147,483,647, the way worldsmith by worldsmithh does it (it changes the cash definition's wallet limit entry, and checks it holds $20,000 before writing). With it on, Add money goes past $20,000. Off puts $20,000 back. Not tried in game yet. Off unless money = yes; every step is logged.").new_ok().new_test(),
-        ],
+        items: MONEY_PRESETS
+            .iter()
+            .map(|&(id, label, _)| {
+                action(
+                    id,
+                    label,
+                    "ONLINE/RISKY. Adds this much to your story cash right away, through the game's own inventory reward (gta6master's way). BACK UP YOUR SAVE FIRST. If the new total would go over the game's $20,000 wallet limit, the limit is lifted first (to $2,147,483,647), the same safe write as v0.4.9's No wallet limit: only when the entry holds $20,000 or the raised value. On unless money = no under [risky] in ghst-trainer.ini; story mode only; every step is logged (money: lines).",
+                )
+                .new_ok()
+                .new_test()
+            })
+            .chain(std::iter::once(
+                action(
+                    "money.status",
+                    "Wallet & bank status",
+                    "Shows your cash on hand (wallet), stash, bank and total, read with the game's own balance getters (KillianG's gta6-mod-sdk, MIT; the getters' bytes are checked first). Read-only: it changes nothing, so it does not need money = yes.",
+                )
+                .new_ok()
+                .new_test(),
+            ))
+            .collect(),
         searchable: false,
         tab: false,
     };
@@ -924,6 +967,7 @@ fn menus_own(id: Id) -> bool {
                 | "menu.motion"
                 | "settings.mission_patches"
                 | "world.mission_patches"
+                | "settings.previews"
                 | "settings.about"
                 | "settings.hotkeys"
                 | "settings.badges"
@@ -945,6 +989,7 @@ impl Backend for Leonida {
                 Value::Bool(crate::config::mission_patches())
             }
             "weapons.pickup" => Value::Index(usize::from(crate::config::weapon_pickups())),
+            "settings.previews" => Value::Bool(knobs::PREVIEWS.load(std::sync::atomic::Ordering::Relaxed)),
             id if menus_own(id) => Value::None,
             id => self.game.value(id),
         }
@@ -952,6 +997,13 @@ impl Backend for Leonida {
 
     fn set(&mut self, id: Id, value: Value) -> Result<Option<String>, String> {
         match (id, value) {
+            ("settings.previews", Value::Bool(on)) => {
+                knobs::PREVIEWS.store(on, std::sync::atomic::Ordering::Relaxed);
+                return Ok(Some(format!(
+                    "Previews {}.",
+                    if on { "on" } else { "off" }
+                )));
+            }
             ("menu.scale", Value::Number(v)) => knobs::MENU_SCALE.set(v as f32),
             ("menu.side", Value::Index(i)) => {
                 knobs::MENU_SIDE.store(u8::from(i != 0), std::sync::atomic::Ordering::Relaxed);
@@ -1110,9 +1162,17 @@ mod tests {
         let god = find("player.god");
         assert_eq!(god.label, "God mode");
         assert!(god.badge.has(Badge::TEST));
-        let set = find("money.set");
-        assert!(set.badge.has(Badge::NEW) && set.badge.has(Badge::TEST));
-        assert!(find("money.give").badge.has(Badge::TEST));
+        for (id, label, _) in MONEY_PRESETS {
+            let row = find(id);
+            assert_eq!(row.label, label);
+            assert!(row.badge.has(Badge::NEW) && row.badge.has(Badge::TEST));
+        }
+        for gone in ["money.amount", "money.give", "money.set", "money.no_limit"] {
+            assert!(
+                !p.iter().flat_map(|p| p.items.iter()).any(|i| i.id == gone),
+                "{gone} was removed from the Money page in v0.5.0"
+            );
+        }
         assert!(find("settings.badges").help.contains("Grey = pending"));
     }
     use crate::actions::NotYet;
@@ -1438,5 +1498,74 @@ mod tests {
         b.set("settings.mission_patches", Value::Bool(false))
             .unwrap();
         assert!(!crate::config::mission_patches());
+    }
+}
+
+#[cfg(test)]
+mod duplicate_tests {
+    use super::*;
+    use crate::catalog::{VEHICLES, WEAPONS};
+    use crate::peds::PEDS;
+    use std::collections::HashMap;
+
+    fn dups<T: std::hash::Hash + Eq + std::fmt::Debug + Clone>(items: impl Iterator<Item = T>) -> Vec<T> {
+        let mut seen = HashMap::new();
+        for i in items {
+            *seen.entry(i).or_insert(0usize) += 1;
+        }
+        seen.into_iter().filter(|(_, n)| *n > 1).map(|(k, _)| k).collect()
+    }
+
+    #[test]
+    fn no_spawn_list_has_a_duplicate_hash_or_name() {
+        assert_eq!(dups(VEHICLES.iter().map(|(_, m)| m.to_ascii_lowercase())), Vec::<String>::new(), "vehicle models");
+        assert_eq!(dups(VEHICLES.iter().map(|(n, _)| n.to_ascii_lowercase())), Vec::<String>::new(), "vehicle names");
+        assert_eq!(dups(WEAPONS.iter().map(|w| w.hash)), Vec::<u32>::new(), "weapon hashes");
+        assert_eq!(dups(WEAPONS.iter().map(|w| w.name.to_ascii_lowercase())), Vec::<String>::new(), "weapon names");
+        assert_eq!(dups(PEDS.iter().map(|p| p.hash)), Vec::<u64>::new(), "ped hashes");
+        assert_eq!(dups(PEDS.iter().map(|p| p.model.to_ascii_lowercase())), Vec::<String>::new(), "ped models");
+    }
+
+    #[test]
+    fn no_page_has_a_duplicate_row_label_or_id() {
+        for page in pages() {
+            // Labels are unique within a group (between two headers): the Attributes page lists the same four
+            // attribute names under "Lucia" and under "Jason", which are different rows.
+            let grouped = page.items.iter().scan(0usize, |g, i| {
+                if i.header {
+                    *g += 1;
+                }
+                Some((*g, i))
+            });
+            let labels = dups(
+                grouped
+                    .filter(|(_, i)| !i.header)
+                    .map(|(g, i)| (g, i.label.to_ascii_lowercase())),
+            );
+            assert!(labels.is_empty(), "{}: duplicate row labels {labels:?}", page.title);
+            let ids = dups(page.items.iter().map(|i| i.id));
+            assert!(ids.is_empty(), "{}: duplicate row ids {ids:?}", page.title);
+        }
+    }
+
+    #[test]
+    fn the_money_page_is_the_eight_presets_and_the_status() {
+        let p = pages();
+        let money = p.iter().find(|p| p.title == "Money").unwrap();
+        let labels: Vec<&str> = money.items.iter().map(|i| i.label).collect();
+        assert_eq!(
+            labels,
+            [
+                "+$10,000",
+                "+$20,000",
+                "+$30,000",
+                "+$40,000",
+                "+$100,000",
+                "+$200,000",
+                "+$500,000",
+                "+$1,000,000",
+                "Wallet & bank status"
+            ]
+        );
     }
 }

@@ -242,7 +242,25 @@ impl App {
         if was_open && !self.menu.is_open() {
             self.closing_since = Some(Instant::now());
         }
+        self.publish_preview();
         changed
+    }
+
+    /// Tells the game thread what is highlighted, for the in-world preview (Settings > Previews).
+    fn publish_preview(&self) {
+        use crate::knobs::PreviewRow;
+        let row = if self.menu.is_open() {
+            self.menu.selected().and_then(|i| {
+                if let Some(model) = i.id.strip_prefix(crate::tree::MODEL_PREFIX) {
+                    Some(PreviewRow::Vehicle(model.to_owned()))
+                } else {
+                    crate::tree::weapon_hash(i.id).map(PreviewRow::Weapon)
+                }
+            })
+        } else {
+            None
+        };
+        crate::knobs::set_preview_selection(self.menu.is_open(), row);
     }
 
     pub fn note_pad(&mut self, pad: bool) {

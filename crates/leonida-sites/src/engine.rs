@@ -125,9 +125,13 @@ pub enum Engine {
     /// `void Entity_MakeScriptRef(CEntity* obj, ScriptRef* out, int cells)` (2 cells): the 16-byte script reference
     /// natives take for an engine object (modpapi/scripthook-vi `src/games/gta6/vi_ecs.h:14`, 0x1402A6520).
     EntityMakeRef,
+    /// `void Ped_SetDamageMultiplier(CPed*, int type, float mult)` (`mult` in xmm2): stores one of the 19 damage
+    /// multipliers of a ped; below 1e-6 the damage is dropped. VIper's `PED_SET_DAMAGE_MULTIPLIER`.
+    PedSetDamageMultiplier,
 }
 
-pub const ENGINE: usize = Engine::EntityMakeRef as usize + 1;
+pub const DAMAGE_TYPES: i32 = 19;
+pub const ENGINE: usize = Engine::PedSetDamageMultiplier as usize + 1;
 
 /// Where the hooked call is: 12 bytes before the cheat input function (`call +7; mov al, 1; add rsp, 28h; ret`).
 pub const HOOK_CALL_BEFORE_PAD_INPUT: usize = 12;
@@ -648,6 +652,13 @@ pub const ENGINE_SITES: [EngineSite; ENGINE] = [
         0x002A_6520,
         "41 56 56 57 53 48 83 EC 38 C5 F8 57 C0 48 89 D6 48 89 CF C5 F8 29 44 24 20 41 83 F8 02 74 00 41 83 F8 01 75 00 48 89 F9 E8",
         "41 56 56 57 53 48 83 EC 38 C5 F8 57 C0 48 89 D6 48 89 CF C5 F8 29 44 24 20 41 83 F8 02 74 ?? 41 83 F8 01 75 ?? 48 89 F9 E8",
+    ),
+    site(
+        Engine::PedSetDamageMultiplier,
+        "PED_SET_DAMAGE_MULTIPLIER",
+        0x04BE_3640,
+        "56 48 83 EC 30 C5 F8 29 74 24 20 C5 F8 28 F2 89 D6 E8 5A 9F FF FF 48 85",
+        "56 48 83 EC 30 C5 F8 29 74 24 20 C5 F8 28 F2 89 D6 E8 ?? ?? ?? ?? 48 85",
     ),
 ];
 

@@ -21,8 +21,7 @@ use leonida_sites::engine::{self as eng, Engine};
 use super::Game;
 use crate::log::line as log;
 
-/// `PLAYER_PED_ID() -> entity`.
-const PLAYER_PED_ID: u64 = 0x6471_F11F_F69D_8A77;
+/// `super::PLAYER_PED_ID() -> entity`.
 /// `GET_PLAYER_INDEX() -> int`.
 const GET_PLAYER_INDEX: u64 = 0x26A8_372B_B81C_7A4F;
 /// `_0x0AB768C90340657C(int player, entity ped, bool, bool, bool) -> bool`: worldsmith's CHANGE_PLAYER_TO_PED.
@@ -48,7 +47,6 @@ const IS_SCREEN_FADED_OUT: u64 = 0x20D0_07B8_0AB8_D37F;
 /// `_0x5729033625EDA6F2() -> bool`: worldsmith's IS_CUTSCENE_PLAYING.
 const IS_CUTSCENE_PLAYING: u64 = 0x5729_0336_25ED_A6F2;
 const GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS: u64 = 0x4F1E_D7B7_E766_0CD7;
-const SET_ENTITY_COORDS: u64 = 0xF9F5_FD94_F97B_C258;
 const GET_ENTITY_MODEL: u64 = 0x6DEF_2C9A_2589_560C;
 const REQUEST_MODEL: u64 = 0x9DB9_03CF_05D7_01C5;
 const HAS_MODEL_LOADED: u64 = 0x622A_2E49_ED7C_4747;
@@ -109,7 +107,7 @@ pub fn busy() -> bool {
 }
 
 const SWAP_NATIVES: [(&str, u64); 7] = [
-    ("PLAYER_PED_ID", PLAYER_PED_ID),
+    ("super::PLAYER_PED_ID", super::PLAYER_PED_ID),
     ("GET_PLAYER_INDEX", GET_PLAYER_INDEX),
     ("CHANGE_PLAYER_TO_PED", CHANGE_PLAYER_TO_PED),
     ("DOES_ENTITY_EXIST", DOES_ENTITY_EXIST),
@@ -117,7 +115,7 @@ const SWAP_NATIVES: [(&str, u64); 7] = [
         "GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS",
         GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS,
     ),
-    ("SET_ENTITY_COORDS", SET_ENTITY_COORDS),
+    ("super::SET_ENTITY_COORDS", super::SET_ENTITY_COORDS),
     ("GET_ENTITY_MODEL", GET_ENTITY_MODEL),
 ];
 
@@ -223,8 +221,8 @@ impl Game {
     /// # Safety
     /// On the title's thread, from the deferred call.
     unsafe fn player_ref(&self) -> Result<[u64; 2], String> {
-        // SAFETY: forwarded; PLAYER_PED_ID takes nothing.
-        let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
+        // SAFETY: forwarded; super::PLAYER_PED_ID takes nothing.
+        let me = unsafe { self.native(super::PLAYER_PED_ID, &[]) }?;
         if me[0] == 0 && me[1] == 0 {
             return Err("there is no player".into());
         }
@@ -232,7 +230,7 @@ impl Game {
     }
 
     /// The 16-byte script reference of an engine object (a ped GHST made or found in the ped pool).
-    fn script_ref(&self, obj: usize) -> Result<[u64; 2], String> {
+    pub(super) fn script_ref(&self, obj: usize) -> Result<[u64; 2], String> {
         let f = self.eng(Engine::EntityMakeRef)?;
         let mut out = [0u64; 2];
         // SAFETY: the title's function at a site checked by its pattern: (object, out 16 bytes, cells 2).
@@ -287,16 +285,16 @@ impl Game {
                 &[me[0], me[1], side[0], side[1]],
             )
         } {
-            // SAFETY: forwarded; SET_ENTITY_COORDS as GHST's teleport calls it.
+            // SAFETY: forwarded; super::SET_ENTITY_COORDS as GHST's teleport calls it.
             let _ =
-                unsafe { self.native(SET_ENTITY_COORDS, &[p[0], p[1], w[0], w[1], 0, 0, 0, 1, 0]) };
+                unsafe { self.native(super::SET_ENTITY_COORDS, &[p[0], p[1], w[0], w[1], 0, 0, 0, 1, 0]) };
         }
         // SAFETY: forwarded; GET_PLAYER_INDEX takes nothing.
         let player = unsafe { self.opt_native(GET_PLAYER_INDEX, &[]) }.map_or(0, |r| r[0]);
         // SAFETY: forwarded; CHANGE_PLAYER_TO_PED (player, ped, three flags).
         let _ = unsafe { self.native(CHANGE_PLAYER_TO_PED, &[player, p[0], p[1], 0, 0, 0]) };
         // SAFETY: forwarded.
-        unsafe { self.opt_native(PLAYER_PED_ID, &[]) }.is_some_and(|r| [r[0], r[1]] == p)
+        unsafe { self.opt_native(super::PLAYER_PED_ID, &[]) }.is_some_and(|r| [r[0], r[1]] == p)
     }
 
     /// # Safety
