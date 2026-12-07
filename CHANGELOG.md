@@ -1,6 +1,8 @@
 # Changelog
 
-## v0.4.7 (not released yet)
+## v0.4.8
+
+Includes everything from v0.4.7, which was never released (the tag v0.4.7 stays as it is).
 
 From acedeeno: spawned cars show a tracker icon and Paint & Spray will not register them.
 
@@ -18,7 +20,21 @@ From acedeeno: spawned cars show a tracker icon and Paint & Spray will not regis
   registration native; the shop does the registering. This readies the car for it.
 - **Preview box: not built.** A live 3D preview inside a box under the menu needs a render target, and the game's
   native table has none. A world-placed "window" preview is planned in `tasks/todo.md` with the probes it needs first.
-- Stars: Clean spawned cars, Remove tracker and Register vehicle (green and orange).
+
+- **Boats and helicopters left in the Vehicles tab** (acedeeno: "there's some boats and helicopters still in the car
+  tab of vehicles"). The Boats and Aircraft lists in `classes.rs` were picked by hand and missed 14 models. They are
+  now completed from the game's own vehicle categories (the 24 categories of the PS5 menu's vehicle table, as exported
+  by gta6master, MIT, `analysis/ps5-vehicle-catalog.csv`; joined to our model names by model key):
+  - Moved to **Boats** (10): blade500 (Blade 500), clarion (Clarion), cretacean (Rugger Cretacean), flatdeck
+    (Flatdeck), fortune (Rugger Fortune), hemming (Rugger Hemming), nepa (Nepa), rhode (Rugger Rhode), tao (Nagasaki
+    Tao), torlan (Torlan). Boats now has 32 models, the same number the category table has under Boats.
+  - Moved to **Aircraft** (4): 216cstreamer (Streamer 216-C, Planes), crake (Decker Crake), dzy80 (DZY 80), dzy200 (DZY
+    200) (Helicopters). Aircraft now has 23, the same as the table's Helicopters (12) plus Planes (11).
+  - Trains (train, traincar2, freight, freightcar, freightgrain, metromule, metrotrain2, tankercar, airmule) have no
+    tab and stay in Vehicles.
+  - Test: `no_boat_helicopter_or_plane_is_left_in_the_vehicles_tab_and_each_is_in_its_own` walks all three tabs.
+  - Stars: the 14 moved model rows (orange). The Boats and Aircraft tabs show orange from them.
+- Stars: Clean spawned cars, Remove tracker and Register vehicle (green and orange); 14 moved model rows (orange).
 
 ## v0.4.6
 

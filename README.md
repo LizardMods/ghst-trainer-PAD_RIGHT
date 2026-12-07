@@ -114,7 +114,8 @@ Every row, tab, option or label GHST adds or changes gets its stars in that rele
 rows. v0.4.5 adds: God mode (orange), Set cash and the four neon rows (green; Set cash orange, the neon rows grey),
 Light colour (red and grey), Add money, Amount and Stars (orange). v0.4.6 adds: Traffic and people (green and orange);
 Traffic density (green and orange); Pedestrian density, No NPCs, JUGGERNAUT and JUGGERNAUT strength (orange). v0.4.7
-adds: Clean spawned cars, Remove tracker and Register vehicle (green and orange). Nothing else about the look changed.
+adds: Clean spawned cars, Remove tracker and Register vehicle (green and orange). v0.4.8 adds: the 14 model rows
+moved to the Boats and Aircraft tabs (orange). Nothing else about the look changed.
 
 Every row is done by the game's own code, on the game's own thread, in one of three ways:
 
@@ -273,8 +274,10 @@ same states (wanted level, invincibility, vehicle states) every frame, so they f
   still spawns a boat next to you first; it's moved onto the water the moment it shows up, so a big one can appear
   beside you for a frame. On a narrow or shallow shore a big boat can sit on the bottom.
 - Aircraft (except the Dodo and the Sea Sparrow, which float) aren't spawned while you're on the water.
-- The Boats and Aircraft lists are picked by hand from the model names (the game's table has no class); a boat or
-  aircraft not on them stays in the main list and spawns as before.
+- The Boats and Aircraft lists were picked by hand from the model names (the game's table has no class). v0.4.8
+  completes them from the game's own vehicle categories: 10 boats (Blade 500, Clarion, Rugger Cretacean, Flatdeck,
+  Rugger Fortune, Rugger Hemming, Nepa, Rugger Rhode, Nagasaki Tao, Torlan) moved to Boats, and 4 aircraft (Streamer
+  216-C, Decker Crake, DZY 80, DZY 200) to Aircraft. The moved rows are starred orange (test it in game).
 - In true exclusive fullscreen the menu wouldn't show, but VIctory only uses windowed and borderless modes.
 - Pad buttons are hidden from the game only on the XInput path. With `VICTORY_GAMEPAD_SHIM=1` or a PlayStation pad
   (read over HID), the d-pad, A and B still reach the game while the menu is open.
