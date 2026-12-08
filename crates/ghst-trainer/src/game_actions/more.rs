@@ -223,6 +223,13 @@ const CLEAN: [N; 9] = [
     N::VEHICLE_PART_REMOVE,
     N::GET_CLOSEST_VEHICLE,
 ];
+/// What Register vehicle calls besides the clean (v0.5.1).
+const REGISTER: [N; 4] = [
+    N::DECOR_SET_BOOL,
+    N::DECOR_GET_BOOL,
+    N::DECOR_EXIST_ON,
+    N::VEHICLE_LEGIT_FLAG,
+];
 const VEH: [N; 2] = [N::PLAYER_PED_ID, N::GET_VEHICLE_PED_IS_USING];
 const PLACE: [N; 4] = [
     N::PLAYER_PED_ID,
@@ -321,7 +328,8 @@ pub fn natives(m: M) -> Vec<N> {
             N::SET_VEHICLE_FORWARD_SPEED,
         ]),
         M::Nitrous => v(&[N::VEHICLE_PART_ADD, N::NITRO_FILL]),
-        M::SpawnClean | M::RemoveTracker | M::Register => v(&CLEAN),
+        M::SpawnClean | M::RemoveTracker => v(&CLEAN),
+        M::Register => v(&[&CLEAN[..], &REGISTER[..]].concat()),
         M::Forward50 | M::Up10 | M::Down10 => PLACE.to_vec(),
         M::GoOther => [
             PLACE.as_slice(),
@@ -837,11 +845,11 @@ impl Game {
 
     /// Marks a vehicle not stolen and owned by the player (fro-trainer's "Mark as owned, not stolen",
     /// `samples/trainer/trainer.hpp:1924-1929`), unlocks it (ViceMenu menu.cpp:491) and removes the tracker part,
-    /// logging what it read before and after with `spawnclean:`.
+    /// logging what it read before and after with `{tag}: {why}:`.
     ///
     /// # Safety
     /// As [`Game::call`].
-    pub(super) unsafe fn clean_vehicle(&self, v: H, why: &str) -> Result<String, String> {
+    pub(super) unsafe fn clean_vehicle(&self, v: H, tag: &str, why: &str) -> Result<String, String> {
         // SAFETY: forwarded; natives with their NativeDB slots.
         unsafe {
             let before = self.vehicle_state(v);
@@ -863,10 +871,103 @@ impl Game {
                 .collect::<Vec<_>>()
                 .join(", ");
             let line = format!(
-                "spawnclean: {why}: set not stolen, owned by the player, unlocked; tracker parts removed: {parts}; before {before}; after {after}"
+                "{tag}: {why}: set not stolen, owned by the player, unlocked; tracker parts removed: {parts}; before {before}; after {after}"
             );
             log(&line);
             Ok(line)
+        }
+    }
+
+    /// A bool decorator of `v`: (exists, value), each `None` if its native failed.
+    ///
+    /// # Safety
+    /// As [`Game::call`].
+    unsafe fn decor(&self, v: H, name: u32) -> (Option<bool>, Option<bool>) {
+        let b = |r: Result<[u64; 4], String>| r.ok().map(|o| o[0] & 0xFF != 0);
+        // SAFETY: forwarded; (entity, decorator hash).
+        unsafe {
+            (
+                b(self.call(N::DECOR_EXIST_ON, &[v[0], v[1], u64::from(name)])),
+                b(self.call(N::DECOR_GET_BOOL, &[v[0], v[1], u64::from(name)])),
+            )
+        }
+    }
+
+    /// The three ownership decorators of `v`, for the log.
+    ///
+    /// # Safety
+    /// As [`Game::call`].
+    unsafe fn decors(&self, v: H) -> String {
+        [
+            ("owned", nat::OWNED_DECOR),
+            ("on", nat::LEGIT_DECOR_ON),
+            ("off", nat::LEGIT_DECOR_OFF),
+        ]
+        .iter()
+        .map(|&(what, name)| {
+            // SAFETY: forwarded.
+            let (exists, value) = unsafe { self.decor(v, name) };
+            format!("{what} {name:#010x} exists {exists:?} = {value:?}")
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+    }
+
+    /// Register vehicle (v0.5.1). Up to v0.5.0 it only did the clean (not stolen, owned-by-player flag, unlocked,
+    /// tracker removed) and asked for a Paint & Spray, which changed nothing the game keeps as ownership. This also
+    /// sets the ownership decorators and flag worldsmith by worldsmithh's `garage::legitimize` sets on a car it makes
+    /// the player's (`core/src/garage.rs`, GPL-3.0-or-later; the method reimplemented, no code copied), reads them back
+    /// and logs each step with `register:`. Not done: the garage record (an inventory vehicle item linked to the car),
+    /// which needs inventory functions at fixed offsets not verified for this build. Ok((taken, log)): taken when the
+    /// car reads not stolen with the owned decorator on.
+    ///
+    /// # Safety
+    /// As [`Game::call`].
+    unsafe fn register_vehicle(&self, v: H) -> Result<(bool, String), String> {
+        // SAFETY: forwarded; natives with their NativeDB slots.
+        unsafe {
+            log(&format!(
+                "register: start: vehicle {:#x}:{:#x}; before {}; decorators: {}",
+                v[0],
+                v[1],
+                self.vehicle_state(v),
+                self.decors(v)
+            ));
+            let clean = self.clean_vehicle(v, "register", "clean");
+            if let Err(e) = &clean {
+                log(&format!("register: clean failed: {e}"));
+            }
+            for (what, name, on) in [
+                ("owned", nat::OWNED_DECOR, true),
+                ("on", nat::LEGIT_DECOR_ON, true),
+                ("off", nat::LEGIT_DECOR_OFF, false),
+            ] {
+                let r = self.call(N::DECOR_SET_BOOL, &[v[0], v[1], u64::from(name), u64::from(on)]);
+                log(&format!(
+                    "register: DECOR_SET_BOOL {what} {name:#010x} = {on}: {}",
+                    match r {
+                        Ok(o) if o[0] & 0xFF != 0 => "set".to_owned(),
+                        Ok(_) => "refused (the decorator may not be registered by the game's scripts)".to_owned(),
+                        Err(e) => format!("failed: {e}"),
+                    }
+                ));
+            }
+            let flag = self.call(N::VEHICLE_LEGIT_FLAG, &[v[0], v[1], 0]);
+            log(&format!("register: {} (vehicle, false): {flag:?}", N::VEHICLE_LEGIT_FLAG.name));
+            let owned = self.call(N::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER, &[v[0], v[1], 1]);
+            log(&format!("register: SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER (vehicle, true): {owned:?}"));
+            let after = self.vehicle_state(v);
+            let (_, owned_now) = self.decor(v, nat::OWNED_DECOR);
+            log(&format!("register: after {after}; decorators: {}", self.decors(v)));
+            let taken = after.stolen == Some(false) && owned_now == Some(true);
+            let line = format!(
+                "register: {}: stolen {:?}, owned decorator {owned_now:?}, tracker part {}; the garage record (an inventory vehicle item linked to this car) is not made: it needs inventory functions at offsets not verified for this build",
+                if taken { "done" } else { "did not take" },
+                after.stolen,
+                after.tracker.map_or_else(|| "?".to_owned(), |p| format!("{p:#010x}")),
+            );
+            log(&line);
+            Ok((taken, line))
         }
     }
 
@@ -920,7 +1021,7 @@ impl Game {
             }
         }
         // SAFETY: forwarded.
-        if let Err(why) = unsafe { self.clean_vehicle(v, "spawned vehicle") } {
+        if let Err(why) = unsafe { self.clean_vehicle(v, "spawnclean", "spawned vehicle") } {
             log(&format!("update {frame}: spawnclean: failed: {why}"));
         }
     }
@@ -1188,21 +1289,22 @@ impl Game {
                     log(&line);
                     Ok(line)
                 }
-                M::RemoveTracker | M::Register => {
+                M::RemoveTracker => {
                     let (_, v) = self.need_vehicle()?;
-                    let what = if m == M::Register {
-                        "register"
-                    } else {
-                        "remove tracker"
-                    };
-                    let line = self.clean_vehicle(v, what)?;
+                    let line = self.clean_vehicle(v, "spawnclean", "remove tracker")?;
+                    knobs::notify("Tracker removal asked of the game (see ghst-trainer.log)", false);
+                    Ok(line)
+                }
+                M::Register => {
+                    let (_, v) = self.need_vehicle()?;
+                    let (ok, line) = self.register_vehicle(v)?;
                     knobs::notify(
-                        if m == M::Register {
-                            "Vehicle cleaned (owned, not stolen, tracker removal asked): now drive into a Paint & Spray to register it"
+                        if ok {
+                            "Registered: not stolen, owned by you (not added to your garage list; see register: in ghst-trainer.log)"
                         } else {
-                            "Tracker removal asked of the game (see ghst-trainer.log)"
+                            "Register did not take (see register: in ghst-trainer.log)"
                         },
-                        false,
+                        !ok,
                     );
                     Ok(line)
                 }

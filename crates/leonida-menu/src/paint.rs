@@ -22,6 +22,12 @@ const ROW: f32 = T.row;
 const FOOTER: f32 = T.footer;
 const HINT: f32 = T.hint;
 const RING: f32 = 1.0;
+/// The preview box under the menu (v0.5.1, `mockups/preview-vehicle.png`): the gap above it, its body (inside its
+/// 1 px ring), its header, its caption strip.
+const BOX_GAP: f32 = 12.0;
+const BOX_H: f32 = 320.0;
+const BOX_HEAD: f32 = 44.0;
+const BOX_CAPTION: f32 = 44.0;
 
 /// The faces at one scale.
 pub struct Fonts {
@@ -385,6 +391,31 @@ impl Canvas {
         }
     }
 
+    /// `pic` (premultiplied) with its top left at (`x`, `y`), its corners rounded by `r`.
+    fn picture(&mut self, pic: &crate::picture::Picture, x: i32, y: i32, r: f32) {
+        let (w, h) = (pic.width as f32, pic.height as f32);
+        for py in 0..pic.height as i32 {
+            for px in 0..pic.width as i32 {
+                let (ix, iy) = (x + px, y + py);
+                if ix < 0 || iy < 0 || ix >= self.w || iy >= self.h {
+                    continue;
+                }
+                let d = Self::rrect_d(px as f32 + 0.5, py as f32 + 0.5, 0.0, 0.0, w, h, r);
+                let cover = (0.5 - d).clamp(0.0, 1.0);
+                if cover <= 0.0 {
+                    continue;
+                }
+                let src = &pic.pixels[((py * pic.width as i32 + px) * 4) as usize..][..4];
+                let at = ((iy * self.w + ix) * 4) as usize;
+                let a = f32::from(src[3]) * cover;
+                for (d, &v) in self.px[at..at + 4].iter_mut().zip(src) {
+                    let sv = f32::from(v) * cover;
+                    *d = (sv + f32::from(*d) * (1.0 - a / 255.0)).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+    }
+
     fn text(
         &mut self,
         atlas: &Atlas,
@@ -503,7 +534,13 @@ pub fn paint_with(view: &View, fonts: &Fonts, anim: &Anim) -> Layers {
 
     let ring = px(RING).max(1);
     let width = px(WIDTH) + 2 * ring;
-    let height = px(HEIGHT) + 2 * ring;
+    let menu_height = px(HEIGHT) + 2 * ring;
+    // The preview box's body starts a gap below the menu's canvas and has its own 1 px ring.
+    let box_top = menu_height + px(BOX_GAP);
+    let height = match view.preview {
+        Some(_) => box_top + px(BOX_H) + ring,
+        None => menu_height,
+    };
     let ox = ring as f32;
     let oy = ring as f32;
     let pw = f(WIDTH);
@@ -572,6 +609,10 @@ pub fn paint_with(view: &View, fonts: &Fonts, anim: &Anim) -> Layers {
         draw_scrollbar(c, view, ox, rows_top, rowh, list_rows, pw, s);
         // Panel outline last so nothing overhangs the rounded corners.
         c.rrect_outline(ox, oy, pw, ph, f(T.radius_panel), stroke(1.0), T.edge);
+        if let Some(pv) = &view.preview {
+            let colours = [ink_top, ink_bot, head_top, head_bot];
+            draw_preview(c, fonts, pv, ox, box_top as f32, pw, f(BOX_H), colours, s, &stroke);
+        }
     }
 
     let [normal, chosen] = layers;
@@ -601,6 +642,144 @@ pub fn paint_with(view: &View, fonts: &Fonts, anim: &Anim) -> Layers {
         alpha: anim.alpha,
         slide: anim.slide,
     }
+}
+
+/// The preview box (`mockups/build_mockups.py`): header with PREVIEW, the two stars and the kind; the picture
+/// fitted in its well with rounded corners, or the "No picture" state; the caption strip with the row's name.
+fn draw_preview(
+    c: &mut Canvas,
+    fonts: &Fonts,
+    pv: &crate::model::PreviewView,
+    bx: f32,
+    by: f32,
+    bw: f32,
+    bh: f32,
+    [ink_top, ink_bot, head_top, head_bot]: [Colour; 4],
+    s: f32,
+    stroke: &dyn Fn(f32) -> f32,
+) {
+    let f = |v: f32| v * s;
+    let one = stroke(1.0);
+    let radius = f(T.radius_panel);
+    let head = f(BOX_HEAD);
+    let cap_h = f(BOX_CAPTION);
+    // Where a face's capitals start, from their top (the Dots face: 7 dots).
+    let cap_top = |atlas: &Atlas| atlas.glyph('P').map_or(atlas.ascent, |g| g.top);
+    c.rrect_outline(bx - one, by - one, bw + 2.0 * one, bh + 2.0 * one, radius + one, one, T.ring);
+    c.rrect_grad_v(bx, by, bw, bh, radius, ink_top, ink_bot);
+    c.rrect_grad_v(bx, by, bw, head, radius, head_top, head_bot);
+    c.fill(
+        bx as i32,
+        (by + head - f(16.0)) as i32,
+        (bx + bw) as i32,
+        (by + head) as i32,
+        head_bot,
+    );
+    // The ecto line under the header, fading out to the right.
+    let line_y = (by + head - one) as i32;
+    for x in 0..bw as i32 {
+        let a = 0.85 * (1.0 - x as f32 / (bw - 1.0).max(1.0));
+        c.fill(
+            bx as i32 + x,
+            line_y,
+            bx as i32 + x + 1,
+            line_y + stroke(2.0) as i32,
+            fade(T.ecto, a),
+        );
+    }
+    let label = "PREVIEW";
+    let label_top = by + f(14.0);
+    let lx = (bx + f(18.0)).round() as i32;
+    c.text(&fonts.bold, lx, (label_top as i32) + cap_top(&fonts.bold), label, T.mist, true, None, 0);
+    let lw = fonts.bold.measure(label) as f32;
+    let star_x = bx + f(18.0) + lw + f(12.0);
+    one_star(c, STAR_NEW, star_x, by + head / 2.0, f(5.5));
+    one_star(c, STAR_TEST, star_x + f(5.5) * 2.4, by + head / 2.0, f(5.5));
+    let kind = pv.kind.label();
+    let kw = fonts.bold.measure(kind);
+    c.text(
+        &fonts.bold,
+        (bx + bw - f(18.0)) as i32 - kw,
+        (label_top as i32) + cap_top(&fonts.bold),
+        kind,
+        T.mist,
+        true,
+        None,
+        0,
+    );
+
+    // Picture well.
+    let (wx, wy) = (bx + f(8.0), by + head + f(8.0));
+    let (ww, wh) = (bw - f(16.0), bh - head - f(8.0) - cap_h - f(8.0));
+    match crate::picture::fitted(pv.kind, &pv.key, ww.max(1.0) as u32, wh.max(1.0) as u32) {
+        Some(pic) => {
+            let px0 = (wx + (ww - pic.width as f32) / 2.0).round();
+            let py0 = (wy + (wh - pic.height as f32) / 2.0).round();
+            c.picture(&pic, px0 as i32, py0 as i32, f(8.0));
+            c.rrect_outline(
+                px0,
+                py0,
+                pic.width as f32,
+                pic.height as f32,
+                f(8.0),
+                one,
+                fade(T.edge, 0.9),
+            );
+        }
+        None => {
+            c.rrect_fill(wx, wy, ww, wh, f(8.0), fade(T.ink_deep, 0.6));
+            c.rrect_outline(wx, wy, ww, wh, f(8.0), one, fade(T.edge, 0.9));
+            let title = "No picture";
+            let path = trunc(&fonts.help, &crate::picture::shown_path(pv.kind, &pv.key), (ww - f(24.0)) as i32);
+            let th = cap_top(&fonts.bold);
+            let ph = cap_top(&fonts.help);
+            let gap = f(10.0) as i32;
+            let top = (wy + wh / 2.0) as i32 - (th + gap + ph) / 2;
+            let cx = (wx + ww / 2.0) as i32;
+            c.text(&fonts.bold, cx - fonts.bold.measure(title) / 2, top + th, title, T.mist, true, None, 0);
+            c.text(
+                &fonts.help,
+                cx - fonts.help.measure(&path) / 2,
+                top + th + gap + ph,
+                &path,
+                T.fog,
+                true,
+                None,
+                0,
+            );
+        }
+    }
+
+    // Caption strip.
+    let cy0 = by + bh - cap_h;
+    c.fill(
+        bx as i32,
+        cy0 as i32,
+        (bx + bw) as i32,
+        (cy0 + cap_h - f(14.0)) as i32,
+        T.ink_deep,
+    );
+    c.rrect_fill(bx, by + bh - f(28.0), bw, f(28.0), radius, T.ink_deep);
+    c.fill(
+        bx as i32,
+        cy0 as i32,
+        (bx + bw) as i32,
+        cy0 as i32 + one as i32,
+        fade(T.edge, 0.8),
+    );
+    c.rrect_fill(bx + f(16.0), cy0 + (cap_h - f(20.0)) / 2.0, f(3.5), f(20.0), f(1.75), T.ecto);
+    let caption = trunc(&fonts.body, &pv.caption, (bw - f(30.0) - f(18.0)) as i32);
+    c.text(
+        &fonts.body,
+        (bx + f(30.0)).round() as i32,
+        (cy0 + f(14.0)) as i32 + cap_top(&fonts.body),
+        &caption,
+        T.white,
+        true,
+        None,
+        0,
+    );
+    c.rrect_outline(bx, by, bw, bh, radius, one, T.edge);
 }
 
 fn sv_empty(view: &View) -> bool {
@@ -730,22 +909,25 @@ fn draw_chrome(
     );
 
     // Tabs.
+    // 52 px a tab while nine fit (v0.4.0's look); narrower once there are more (v0.5.1: ten).
+    let pitch = f(52.0).min((pw - f(12.0)) / view.tabs.len().max(1) as f32);
+    let hw = (pitch - f(6.0)).min(f(46.0));
     for (i, tab) in view.tabs.iter().enumerate() {
-        let cx = ox + f(6.0) + f(52.0) * i as f32 + f(26.0);
+        let cx = ox + f(6.0) + pitch * i as f32 + pitch / 2.0;
         let cur = i == view.tab;
         if cur {
             c.rrect_fill(
-                cx - f(23.0),
+                cx - hw / 2.0,
                 y_tabs + f(5.0),
-                f(46.0),
+                hw,
                 f(40.0),
                 f(9.0),
                 fade(T.white, 0.08),
             );
             c.rrect_outline(
-                cx - f(23.0),
+                cx - hw / 2.0,
                 y_tabs + f(5.0),
-                f(46.0),
+                hw,
                 f(40.0),
                 f(9.0),
                 stroke(1.0),
@@ -826,6 +1008,7 @@ fn tab_icon(name: &str) -> &'static str {
         "Character" => "character",
         "Weapons" => "weapons",
         "Vehicles" => "vehicles",
+        "Motorbikes" => "motorbikes",
         "Boats" => "boats",
         "Aircraft" => "aircraft",
         "Teleport" => "teleport",
@@ -931,6 +1114,24 @@ fn icon(c: &mut Canvas, name: &str, cx: f32, cy: f32, col: Colour, s: f32) {
             c.rrect_fill(cx - 6.5 * s, cy - 7.0 * s, 13.0 * s, 7.0 * s, 3.4 * s, col);
             c.circle_fill(cx - 6.5 * s, cy + 7.5 * s, 3.0 * s, col);
             c.circle_fill(cx + 6.5 * s, cy + 7.5 * s, 3.0 * s, col);
+        }
+        "motorbikes" => {
+            c.circle_outline(cx - 7.0 * s, cy + 5.0 * s, 4.6 * s, 2.0 * s, col);
+            c.circle_outline(cx + 7.0 * s, cy + 5.0 * s, 4.6 * s, 2.0 * s, col);
+            c.tri(
+                [cx - 7.0 * s, cy + 5.0 * s],
+                [cx - 1.0 * s, cy - 3.0 * s],
+                [cx + 3.5 * s, cy + 5.0 * s],
+                col,
+            );
+            c.rrect_fill(cx - 6.0 * s, cy - 5.0 * s, 8.5 * s, 3.4 * s, 1.7 * s, col);
+            c.tri(
+                [cx + 2.0 * s, cy - 6.0 * s],
+                [cx + 4.4 * s, cy - 7.0 * s],
+                [cx + 8.4 * s, cy + 5.0 * s],
+                col,
+            );
+            c.rrect_fill(cx + 1.5 * s, cy - 9.0 * s, 6.0 * s, 2.2 * s, 1.1 * s, col);
         }
         "boats" => {
             c.rrect_fill(cx - 1.0 * s, cy - 10.0 * s, 2.0 * s, 12.0 * s, 0.0, col);
@@ -2205,6 +2406,7 @@ mod tests {
             ready: true,
             footer_progress: None,
             footer_fade: 1.0,
+            preview: None,
         }
     }
 
@@ -2260,6 +2462,61 @@ mod tests {
             g(200, y_sel) > g(200, y_un),
             "selected row should be greener than an unselected one"
         );
+    }
+
+    /// v0.5.1: the box sits 12 px under the menu's canvas, 320 px tall inside its ring (`mockups/build_mockups.py`).
+    #[test]
+    fn the_preview_box_sits_under_the_menu_and_shows_its_picture_or_no_picture() {
+        use crate::model::PreviewView;
+        use crate::picture::{self, Kind, Picture};
+        let _one = picture::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let plain = paint(&view(), &Fonts::new(&Dots, 1.0));
+        let mut v = view();
+        v.preview = Some(PreviewView {
+            kind: Kind::Vehicle,
+            caption: "Bravado Banshee".into(),
+            key: "banshee".into(),
+        });
+        let dir = std::env::temp_dir().join(format!("ghst-box-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join(picture::FOLDER).join("vehicles")).unwrap();
+        let file = dir.join(picture::FOLDER).join("vehicles").join("banshee.png");
+        // A file named by GHST_BOX_PICTURE (8 bytes of width and height, then premultiplied RGBA) or solid red.
+        let raw = std::env::var_os("GHST_BOX_PICTURE").and_then(|p| std::fs::read(p).ok());
+        std::fs::write(&file, raw.as_deref().unwrap_or(b"red")).unwrap();
+        fn decode(p: &std::path::Path) -> Option<Picture> {
+            let b = std::fs::read(p).ok()?;
+            if b == b"red" {
+                return Some(Picture { width: 928, height: 432, pixels: [220, 20, 20, 255].repeat(928 * 432) });
+            }
+            let w = u32::from_le_bytes(b[0..4].try_into().ok()?);
+            let h = u32::from_le_bytes(b[4..8].try_into().ok()?);
+            Some(Picture { width: w, height: h, pixels: b[8..].to_vec() })
+        }
+        picture::set_source(&dir, decode);
+        let l = paint(&v, &Fonts::new(&Dots, 1.0));
+        assert_eq!((l.width, l.height), (plain.width, plain.height + 12 + 320 + 1));
+        assert_eq!(plain.height, 694);
+        let rgb = l.over([0, 0, 0, 255]);
+        let at = |x: u32, y: u32| &rgb[((y * l.width + x) * 4) as usize..][..3];
+        assert_eq!(at(240, 700), [0, 0, 0], "the gap is clear");
+        // The well is 464 x 216 from (9, 706 + 52): its centre is the picture.
+        let mid = at(241, 706 + 52 + 108);
+        if std::env::var_os("GHST_BOX_PICTURE").is_none() {
+            assert!(mid[0] > 200 && mid[1] < 40, "{mid:?}");
+        }
+        if let Some(out) = std::env::var_os("GHST_BOX_PNG") {
+            write_png(std::path::Path::new(&out), l.width, l.height, &rgb).unwrap();
+        }
+        // A missing picture: the well is the dark "No picture" plate, not red.
+        v.preview.as_mut().unwrap().key = "missing".into();
+        let l = paint(&v, &Fonts::new(&Dots, 1.0));
+        let rgb = l.over([0, 0, 0, 255]);
+        let p = &rgb[((((706 + 60) * l.width) + 30) * 4) as usize..][..3];
+        assert!(p[0] < 60, "{p:?}");
+        if let Some(out) = std::env::var_os("GHST_BOX_PNG_MISSING") {
+            write_png(std::path::Path::new(&out), l.width, l.height, &rgb).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

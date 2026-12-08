@@ -130,6 +130,7 @@ mod dll {
             leonida_menu::tree::set_vehicle_models(&models);
         }
         load_config(&dir);
+        leonida_menu::picture::set_dir(&dir);
         keys::install();
         game_actions::provide();
         knobs::provide_player(PlayerHook {

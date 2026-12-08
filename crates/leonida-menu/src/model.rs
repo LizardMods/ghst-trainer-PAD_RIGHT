@@ -315,6 +315,37 @@ pub struct View {
     pub footer_progress: Option<f32>,
     /// 0-1 fade of a footer message in its last 500 ms.
     pub footer_fade: f32,
+    /// The picture box under the menu, while a vehicle or weapon row is highlighted (Settings > Previews).
+    pub preview: Option<PreviewView>,
+}
+
+/// What the preview box shows: the highlighted spawn row's name and the picture it looks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreviewView {
+    pub kind: crate::picture::Kind,
+    /// The row's label.
+    pub caption: String,
+    /// The picture's file name without extension ([`crate::picture`]).
+    pub key: String,
+}
+
+impl PreviewView {
+    /// The box for `item`, if it is a vehicle or weapon spawn row.
+    pub fn of(item: &Item) -> Option<PreviewView> {
+        use crate::picture::{Kind, slug};
+        let (kind, key) = if let Some(model) = item.id.strip_prefix(crate::tree::MODEL_PREFIX) {
+            (Kind::Vehicle, model.to_ascii_lowercase())
+        } else if item.id.starts_with(crate::tree::WEAPON_PREFIX) {
+            (Kind::Weapon, slug(item.label))
+        } else {
+            return None;
+        };
+        Some(PreviewView {
+            kind,
+            caption: item.label.to_owned(),
+            key,
+        })
+    }
 }
 
 /// The menu: its pages and where the cursor is.
@@ -1032,6 +1063,10 @@ impl Menu {
             ready: crate::knobs::game_ready(),
             footer_progress,
             footer_fade,
+            preview: crate::knobs::PREVIEWS
+                .load(std::sync::atomic::Ordering::Relaxed)
+                .then(|| self.selected().and_then(PreviewView::of))
+                .flatten(),
         }
     }
 }

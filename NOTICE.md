@@ -159,3 +159,17 @@ From v0.5.0, more of worldsmith's methods, re-implemented in GHST's own code:
   (`core/src/player.rs`): the ped's 19 damage multipliers set to 0 / 1.
 - **Clear wanted level and heat** (`crates/ghst-trainer/src/game_actions/heat.rs`), after worldsmith's `clear_all`
   (`core/src/wanted.rs`): the same natives in the same order.
+
+From v0.5.1, one more of worldsmith's methods, re-implemented in GHST's own code:
+- **Register vehicle** (`crates/ghst-trainer/src/game_actions/more.rs`, `register_vehicle`), after worldsmith's
+  `garage::legitimize` (`core/src/garage.rs`): the owned decorator `0x05C88851` and `0x2819DF1C` set, `0xEFBEAB71`
+  cleared with `DECOR_SET_BOOL`, then `_0x61DEA2C9752A9062 (vehicle, false)` and
+  `SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER`. worldsmith's inventory record for the car (its garage functions at fixed
+  offsets) is not used: those offsets are not verified for this build.
+
+From v0.5.1, gta6master's `analysis/ps5-vehicle-catalog.csv` (MIT, above) also gives the game class of every
+catalog model (`category_en`, all 24 classes), used as facts to group the Vehicles and Motorbikes tabs
+(`crates/leonida-menu/src/classes.rs`, `GAME_CLASS`).
+
+No GTA Wiki or game picture is in the repository or the release: the preview box reads pictures the player adds in
+`ghst-previews` beside the DLL (ignored by git).

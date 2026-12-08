@@ -185,26 +185,5 @@ pub fn yourself_chip() -> bool {
     CURRENT_PED.load(Ordering::Relaxed) == 0
 }
 
-/// Settings > Previews (v0.5.0): on by default.
+/// Settings > Previews: the picture box under the menu (v0.5.1; on by default).
 pub static PREVIEWS: AtomicBool = AtomicBool::new(true);
-/// What the menu shows, for the in-world preview: open, and the highlighted vehicle or weapon list row.
-static PREVIEW_SELECTION: Mutex<(bool, Option<PreviewRow>)> = Mutex::new((false, None));
-
-/// A highlighted spawn-list row.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PreviewRow {
-    /// A vehicle model row: the model name (the game side hashes it to its model key).
-    Vehicle(String),
-    /// A weapon row: the weapon's 32-bit hash.
-    Weapon(u32),
-}
-
-/// The menu thread publishes what is highlighted.
-pub fn set_preview_selection(open: bool, row: Option<PreviewRow>) {
-    *PREVIEW_SELECTION.lock().unwrap_or_else(|e| e.into_inner()) = (open, row);
-}
-
-/// The game thread reads what is highlighted.
-pub fn preview_selection() -> (bool, Option<PreviewRow>) {
-    PREVIEW_SELECTION.lock().unwrap_or_else(|e| e.into_inner()).clone()
-}

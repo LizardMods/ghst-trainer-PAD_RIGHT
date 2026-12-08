@@ -153,17 +153,24 @@ the menu closed, are never hidden from the game, and can be changed or switched 
 
 ## What's in the menu
 
-Nine icon tabs (Pixel's Afterimage layout): **Player**, **Character**, **Weapons**, **Vehicles**, **Boats**,
-**Aircraft**, **Teleport**, **World**, **Settings**.
+Ten icon tabs (Pixel's Afterimage layout): **Player**, **Character**, **Weapons**, **Vehicles**, **Motorbikes**
+(from v0.5.1), **Boats**, **Aircraft**, **Teleport**, **World**, **Settings**.
 
 | Page | Rows |
 |---|---|
 | Player | Heal, God mode, Infinite ammo, Infinite stamina, Fast run, four proofs, No ragdoll, Wanted level (0-6), Clear wanted level and heat (from v0.5.0, replaces Clear wanted level), Never wanted; **Character** (any of 860 peds, type to filter; from v0.4.9: Switch Jason / Lucia, Play as nearest person, Yourself, then Jason, Lucia, Mandy, Vicki); Relationship status and Criminal status (1-4, or leave them to the story). v0.4.0: Invisible, Police ignore you, Everyone ignores you, Super jump, Noclip, Freeze in place, Breathe underwater, Refill vitals and armour, Explosive bullets, One-shot kills; **Attributes** (Lucia's and Jason's Health, Stamina, Melee, Focus ranks); **Money (ONLINE/RISKY)**, on unless `money = no` (from v0.5.0: preset buttons +$10,000 to +$1,000,000, which lift the $20,000 wallet limit first when needed, and Wallet & bank status) |
-| Vehicles | Current vehicle: Repair & clean, **Flip upright**, Boost, Invincible vehicle, Engine, More power, **More vehicle options** (v0.4.0: fix tyres, bulletproof tyres, auto-repair, invisible, seatbelt, doors open/shut/lock/unlock, **Clean spawned cars** (on by default: spawned cars come out not stolen, owned, unlocked, tracker part removed), **Remove tracker**, **Register vehicle** (readies the car for Paint & Spray), lights, windows, jump, instant stop, power 1-50x, top speed limit, dirt, get in the nearest, explode, **NOS** (hold Left Shift; strength 1-10), **JUGGERNAUT** (strength 1-10), **Customize**: nitrous; Max all, Wheels, colours, random/stock, tint, Neon front/sides/rear, Neon colour and Light colour are dimmed, see below); then land models (type to filter). Boats and Aircraft are their own tabs. |
+| Vehicles | Current vehicle: Repair & clean, **Flip upright**, Boost, Invincible vehicle, Engine, More power, **More vehicle options** (v0.4.0: fix tyres, bulletproof tyres, auto-repair, invisible, seatbelt, doors open/shut/lock/unlock, **Clean spawned cars** (on by default: spawned cars come out not stolen, owned, unlocked, tracker part removed), **Remove tracker**, **Register vehicle** (from v0.5.1: not stolen, owned, unlocked, tracker removed and the game's ownership decorators set, worldsmith by worldsmithh's way; not added to the garage list; `register:` log lines), lights, windows, jump, instant stop, power 1-50x, top speed limit, dirt, get in the nearest, explode, **NOS** (hold Left Shift; strength 1-10), **JUGGERNAUT** (strength 1-10), **Customize**: nitrous; Max all, Wheels, colours, random/stock, tint, Neon front/sides/rear, Neon colour and Light colour are dimmed, see below); then the land models under their game class (from v0.5.1): Regular (compacts, sedans, coupes), SUVs & pickups, Muscle, Sports, Exotic (super), Classics, Off-road, Vans, buses & utility, Trucks & industrial, Emergency, Military, Trailers, Trains (type to filter; models of your `ghst-trainer-vehicles.txt` the catalog lacks come first, under Your list). Motorbikes (Motorcycles, Bicycles), Boats and Aircraft are their own tabs. |
 | Weapons | **Give as pickups** toggle (kept in `ghst-trainer.ini`), Give loadout (F6), v0.4.0's four cheat weapon sets (basic, gunslinger, heavy, stealth), then 57 weapons by group (type to filter) |
 | Teleport | Teleport to waypoint, save / load / forward 10 m; v0.4.0: forward 50 m, up / down 10 m, into the nearest vehicle, to / bring the other protagonist, two more save slots |
 | World | **Traffic and people** (v0.4.6: Game's own, Off (cleared), Low, Medium, High), Morning / Noon / Evening / Night, Freeze time, Weather (15 types, plus Extra sunny, Foggy, Smog and Windy where the game's table has them; Natural, Freeze), Slow motion, Time of day, Inspect, Clear area (ambient traffic and people within 60 m), Skip mission, Skip checkpoint on fail, Skip cutscene, **Allow mission script patches** (the same switch as in Settings), Spawn companion (F10), Spawn prop (F11), What am I looking at (Shift+F12); v0.4.0: Sunrise, Traffic and People density, No NPCs, No random cops / trains / boats, People flee, Gravity, Rain, Wind, Clear screen effects, Stop camera shake, Next radio track, **Info** (position, speed, health, wanted level, updates per second in the footer) |
-| Settings | Menu size, Menu side (top right by default), Panel opacity (90% default, 80-100%), Motion, **Allow mission script patches** (off by default), Star badges (the legend), Hotkeys, About |
+| Settings | Menu size, Menu side (top right by default), Panel opacity (90% default, 80-100%), Motion, **Allow mission script patches** (off by default), **Previews** (on by default: the picture box, see below), Star badges (the legend), Hotkeys, About |
+
+**Preview box (v0.5.1).** While a vehicle or weapon row is highlighted, a box under the menu shows its picture and
+name. Nothing is spawned in the game. GHST ships no pictures: put PNG or JPG files in a `ghst-previews` folder
+beside the DLL, `ghst-previews\vehicles\<model>.png` (the model name, for example `banshee.png`) and
+`ghst-previews\weapons\<name>.png` (the weapon's name in lower case with `-` for spaces and signs, for example
+`duke-1922.png`, `hawk-little-38.png`). A row with no file shows "No picture" and the file name it looked for.
+Files over 8 MB or 4096 px are skipped. Settings > Previews turns the box off.
 
 **Stars.** A small star after a row's name, and on its tab (Settings > Stars shows the legend). Any can combine:
 
@@ -179,7 +186,8 @@ rows. v0.4.5 adds: God mode (orange), Set cash and the four neon rows (green; Se
 Light colour (red and grey), Add money, Amount and Stars (orange). v0.4.6 adds: Traffic and people (green and orange);
 Traffic density (green and orange); Pedestrian density, No NPCs, JUGGERNAUT and JUGGERNAUT strength (orange). v0.4.7
 adds: Clean spawned cars, Remove tracker and Register vehicle (green and orange). v0.4.8 adds: the 14 model rows
-moved to the Boats and Aircraft tabs (orange). v0.4.9 adds: No wallet limit (green and orange); the Character rows
+moved to the Boats and Aircraft tabs (orange). v0.5.1 adds: the Motorbikes tab's rows, Previews and Register
+vehicle (green and orange). v0.4.9 adds: No wallet limit (green and orange); the Character rows
 Switch Jason / Lucia, Play as nearest person, Yourself and the ped rows (green and orange). Nothing else about the
 look changed.
 

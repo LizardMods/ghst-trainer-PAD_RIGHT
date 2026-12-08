@@ -611,6 +611,33 @@ impl N {
         hash: 0x5F92_5840_40AF_FA8B,
         slots: 3,
     };
+    /// natives-1794606036.json DECORATOR (guide-order-conflict, cells entity, int, bool -> bool): sets a bool
+    /// decorator by its hash. Register vehicle (v0.5.1) sets the ownership decorators with it as worldsmith by
+    /// worldsmithh's `garage::legitimize` does (`core/src/garage.rs`, GPL-3.0-or-later; reimplemented, not copied).
+    pub const DECOR_SET_BOOL: N = N {
+        name: "DECOR_SET_BOOL",
+        hash: 0x64E3_C88D_01D9_1B9F,
+        slots: 4,
+    };
+    /// natives-1794606036.json DECORATOR (corroborated, entity, int -> bool): reads a bool decorator back.
+    pub const DECOR_GET_BOOL: N = N {
+        name: "DECOR_GET_BOOL",
+        hash: 0x8E54_4E68_210C_0E4F,
+        slots: 3,
+    };
+    /// natives-1794606036.json DECORATOR (corroborated, entity, int -> bool): whether the entity has the decorator.
+    pub const DECOR_EXIST_ON: N = N {
+        name: "DECOR_EXIST_ON",
+        hash: 0xCB9B_2320_262E_3240,
+        slots: 3,
+    };
+    /// natives-1794606036.json _UNNAMED (entity, bool -> void, 66 call sites): worldsmith by worldsmithh's
+    /// `legitimize` calls it with (vehicle, false) before SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER. Unnamed: logged.
+    pub const VEHICLE_LEGIT_FLAG: N = N {
+        name: "_0x61DEA2C9752A9062 (worldsmith's legitimize flag)",
+        hash: 0x61DE_A2C9_752A_9062,
+        slots: 3,
+    };
 }
 
 /// The game scripts' "tracker" literal (joaat, `names/script_hashes.tsv:5066`: 74 uses in 30 programs, next to
@@ -623,6 +650,13 @@ pub const TRACKER_PART: u32 = 0x3A40_2C7E;
 /// car" (`core/src/spawn.rs`, `ADVANCED_TRACKER`, GPL-3.0-or-later). Removed too from v0.4.9, in case the tracker
 /// icon on a spawned car is this item and not `integrated_tracker`.
 pub const ADVANCED_TRACKER: u32 = 0xBCD8_A25F;
+
+/// The decorators Register vehicle sets (v0.5.1), as worldsmith by worldsmithh's `garage::legitimize` does for a car
+/// it makes the player's (`core/src/garage.rs`, GPL-3.0-or-later; the method reimplemented, no code copied): the owned
+/// decorator and `0x2819DF1C` on, `0xEFBEAB71` off. Their names are not in the NativeDB's script hash table.
+pub const OWNED_DECOR: u32 = 0x05C8_8851;
+pub const LEGIT_DECOR_ON: u32 = 0x2819_DF1C;
+pub const LEGIT_DECOR_OFF: u32 = 0xEFBE_AB71;
 
 /// The nitrous part and its category: gta6master `src/trainer_features.cpp:38`.
 pub const NITRO_PART: u32 = 0x587B_20F4;

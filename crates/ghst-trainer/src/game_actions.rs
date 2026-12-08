@@ -64,7 +64,6 @@ mod more;
 mod nat;
 mod risky;
 mod tpveh;
-mod preview;
 mod viper;
 mod viper_port;
 pub use viper::configure;
@@ -1108,8 +1107,6 @@ impl Game {
         }
         // SAFETY: forwarded from this function's contract.
         unsafe { self.keep_more(frame) };
-        // SAFETY: forwarded from this function's contract.
-        unsafe { self.keep_preview() };
         // SAFETY: forwarded from this function's contract.
         if risky::busy() {
             // SAFETY: forwarded from this function's contract.

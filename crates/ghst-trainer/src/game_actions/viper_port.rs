@@ -35,8 +35,8 @@ const GET_SHAPE_TEST_RESULT: u64 = 0xAEF7_04E2_1217_5383;
 const GET_ENTITY_HEADING: u64 = 0x91D0_AAF8_3DCF_226A;
 const GET_ENTITY_MODEL: u64 = 0x6DEF_2C9A_2589_560C;
 const REQUEST_MODEL: u64 = 0x9DB9_03CF_05D7_01C5;
-pub(super) const HAS_MODEL_LOADED: u64 = 0x622A_2E49_ED7C_4747;
-pub(super) const SET_MODEL_AS_NO_LONGER_NEEDED: u64 = 0xD742_B065_B526_9106;
+const HAS_MODEL_LOADED: u64 = 0x622A_2E49_ED7C_4747;
+const SET_MODEL_AS_NO_LONGER_NEEDED: u64 = 0xD742_B065_B526_9106;
 
 const REL_NATIVES: [(&str, u64); 4] = [
     ("GET_RELATIONSHIP_TIER", GET_RELATIONSHIP_TIER),
@@ -340,7 +340,7 @@ impl Game {
         mem::read_u64(arch + eng::ARCHETYPE_MODEL_HASH).unwrap_or(0)
     }
 
-    pub(super) fn heading_of(&self, ent: usize) -> Option<f32> {
+    fn heading_of(&self, ent: usize) -> Option<f32> {
         let b = mem::read_vec(ent + eng::ENTITY_FORWARD, 8)?;
         let x = f32::from_le_bytes(b[0..4].try_into().ok()?);
         let y = f32::from_le_bytes(b[4..8].try_into().ok()?);
