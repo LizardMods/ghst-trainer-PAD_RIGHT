@@ -831,8 +831,10 @@ mod tests {
     }
 
     #[test]
-    fn money_is_off_unless_the_ini_allows_it() {
-        assert!(!leonida_menu::config::Config::default().money);
-        assert!(ours("money.give") && ours("money.amount") && !ours("money.other"));
+    fn money_is_on_unless_the_ini_says_no() {
+        // v0.5.0: on by default.
+        assert!(leonida_menu::config::Config::default().money);
+        assert!(preset("money.add.10000").is_some() && ours("money.status") && !ours("money.other"));
+        assert!(!ours("money.give") && !ours("money.amount"));
     }
 }

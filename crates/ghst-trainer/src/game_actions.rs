@@ -2355,7 +2355,7 @@ mod tests {
         // Every row but the menu's own and the teleports (the menu's player hook) is the game actions'.
         for id in &ids {
             let menus = id.starts_with("go.")
-                || id.starts_with("teleport.")
+                || (id.starts_with("teleport.") && *id != "teleport.vehicle_waypoint")
                 || id.starts_with("menu.")
                 || id.starts_with("settings.")
                 || id.starts_with("hdr.")
@@ -2382,7 +2382,7 @@ mod tests {
         assert!(
             ids.iter()
                 .filter(|id| ours(id))
-                .all(|id| !id.starts_with("go.") && !id.starts_with("teleport."))
+                .all(|id| !id.starts_with("go.") && (!id.starts_with("teleport.") || *id == "teleport.vehicle_waypoint"))
         );
         assert!(
             ids.iter()
