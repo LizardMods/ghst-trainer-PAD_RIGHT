@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 
 use crate::actions::GameActions;
 use crate::catalog::{VEHICLES, WEAPONS};
-use crate::classes::{Class, class_of};
+use crate::classes::{Class, Group, class_of, group_of};
 use crate::knobs;
 use crate::model::{Backend, Id, Item, Kind, Page, Value};
 use crate::peds::{self, PEDS, PINNED};
@@ -23,18 +23,19 @@ const PLAYER: usize = 0;
 const CHARACTER: usize = 1;
 const WEAPONS_PAGE: usize = 2;
 const VEHICLES_PAGE: usize = 3;
-const BOATS_PAGE: usize = 4;
-const AIRCRAFT_PAGE: usize = 5;
-const TELEPORT: usize = 6;
-const WORLD: usize = 7;
-const SETTINGS: usize = 8;
-const WEATHER: usize = 9;
-const TIME: usize = 10;
-const CUSTOMIZE: usize = 11;
-const INFO: usize = 12;
-const ATTRIBUTES: usize = 13;
-const MONEY: usize = 14;
-const VEHICLE_MORE: usize = 15;
+const MOTORBIKES_PAGE: usize = 4;
+const BOATS_PAGE: usize = 5;
+const AIRCRAFT_PAGE: usize = 6;
+const TELEPORT: usize = 7;
+const WORLD: usize = 8;
+const SETTINGS: usize = 9;
+const WEATHER: usize = 10;
+const TIME: usize = 11;
+const CUSTOMIZE: usize = 12;
+const INFO: usize = 13;
+const ATTRIBUTES: usize = 14;
+const MONEY: usize = 15;
+const VEHICLE_MORE: usize = 16;
 const PAGES: usize = VEHICLE_MORE + 1;
 const TABS: usize = SETTINGS + 1;
 
@@ -248,17 +249,56 @@ const MOVED_IN_V0_4_8: [&str; 14] = [
     "torlan",
 ];
 
-/// Land vehicles, boats and aircraft, split from the full model list.
-fn by_class(items: Vec<Item>) -> (Vec<Item>, Vec<Item>, Vec<Item>) {
-    let (mut land, mut boats, mut aircraft) = (Vec::new(), Vec::new(), Vec::new());
+/// The spawn rows split by tab: the Vehicles tab's and the Motorbikes tab's, each under its group headers
+/// ([`Group`], the game's own classes; models with no known class first, under "Your list"), then boats and aircraft.
+struct Split {
+    vehicles: Vec<Item>,
+    motorbikes: Vec<Item>,
+    boats: Vec<Item>,
+    aircraft: Vec<Item>,
+}
+
+fn by_class(items: Vec<Item>) -> Split {
+    let (mut boats, mut aircraft, mut yours) = (Vec::new(), Vec::new(), Vec::new());
+    let mut groups: Vec<(Group, Vec<Item>)> = Group::ALL.iter().map(|&g| (g, Vec::new())).collect();
     for item in items {
-        match class_of(&item.id[MODEL_PREFIX.len()..]) {
-            Class::Boat => boats.push(item),
-            Class::Aircraft { .. } => aircraft.push(item),
-            Class::Land => land.push(item),
+        let model = &item.id[MODEL_PREFIX.len()..];
+        match (class_of(model), group_of(model)) {
+            (Class::Boat, _) => boats.push(item),
+            (Class::Aircraft { .. }, _) => aircraft.push(item),
+            (Class::Land, Some(g)) => groups
+                .iter_mut()
+                .find(|(h, _)| *h == g)
+                .expect("every group is listed")
+                .1
+                .push(item),
+            (Class::Land, None) => yours.push(item),
         }
     }
-    (land, boats, aircraft)
+    let (mut vehicles, mut motorbikes) = (Vec::new(), Vec::new());
+    if !yours.is_empty() {
+        vehicles.push(Item::header("hdr.cars.yours", "Your list").hide_when_searching());
+        vehicles.extend(yours);
+    }
+    for (g, rows) in groups {
+        if rows.is_empty() {
+            continue;
+        }
+        if g.motorbike() {
+            // Moved to their own tab in v0.5.1: green and orange.
+            motorbikes.push(Item::header(g.id(), g.label()).hide_when_searching());
+            motorbikes.extend(rows.into_iter().map(|i| i.new_ok().new_test()));
+        } else {
+            vehicles.push(Item::header(g.id(), g.label()).hide_when_searching());
+            vehicles.extend(rows);
+        }
+    }
+    Split {
+        vehicles,
+        motorbikes,
+        boats,
+        aircraft,
+    }
 }
 
 fn character_items() -> Vec<Item> {
@@ -519,24 +559,30 @@ pub fn pages() -> Vec<Page> {
         .get()
         .map(|v| v.iter().map(String::as_str).collect::<Vec<_>>())
         .unwrap_or_default();
-    let (land, boats, aircraft) = by_class(vehicle_items(extra.into_iter()));
+    let split = by_class(vehicle_items(extra.into_iter()));
     let mut vehicles = current_vehicle_items();
-    vehicles.extend(land);
+    vehicles.extend(split.vehicles);
     pages[VEHICLES_PAGE] = Page {
         title: "Vehicles",
         items: vehicles,
         searchable: true,
         tab: true,
     };
+    pages[MOTORBIKES_PAGE] = Page {
+        title: "Motorbikes",
+        items: split.motorbikes,
+        searchable: true,
+        tab: true,
+    };
     pages[BOATS_PAGE] = Page {
         title: "Boats",
-        items: boats,
+        items: split.boats,
         searchable: true,
         tab: true,
     };
     pages[AIRCRAFT_PAGE] = Page {
         title: "Aircraft",
-        items: aircraft,
+        items: split.aircraft,
         searchable: true,
         tab: true,
     };
@@ -760,7 +806,7 @@ pub fn pages() -> Vec<Page> {
             toggle(
                 "settings.previews",
                 "Previews",
-                "On by default. While a vehicle list row is highlighted, a frozen copy of that vehicle floats a few metres in front of you, without collision and spinning slowly. It is swapped as you move through the list and removed when you leave the list, close the menu, move or get in a vehicle. Not in a vehicle, in a cutscene, or for weapons. Logged with preview: lines.",
+                "On by default. While a vehicle or weapon row is highlighted, a picture box under the menu shows it. Pictures are PNG or JPG files you add yourself in ghst-previews\\vehicles\\<model>.png and ghst-previews\\weapons\\<name>.png beside the DLL (none are shipped). Nothing is spawned in the game.",
             )
             .new_ok()
             .new_test(),
@@ -794,7 +840,7 @@ pub fn pages() -> Vec<Page> {
         action("more.veh_unlock", "Unlock doors", "Unlocks the vehicle.").new_ok(),
         toggle("more.veh_spawn_clean", "Clean spawned cars", "On by default. A car the trainer spawns comes out not stolen, owned by you, unlocked and with its tracker part removed, meant to let Paint & Spray register it (not yet confirmed in game). Test it: the log says what it read (lines start spawnclean:).").new_ok().new_test(),
         action("more.veh_remove_tracker", "Remove tracker", "Takes the tracker part off the vehicle you're in, and marks it not stolen and owned by you. Test it: check the tracker icon is gone.").new_ok().new_test(),
-        action("more.veh_register", "Register vehicle", "Readies the vehicle you're in for registering: not stolen, owned by you, tracker removed. The game registers it at a Paint & Spray; drive in there after this.").new_ok().new_test(),
+        action("more.veh_register", "Register vehicle", "Marks the vehicle you're in as yours: not stolen, owned by you, unlocked, tracker removed, and the game's ownership decorators set (worldsmith by worldsmithh's way). It is not added to your garage list (that needs offsets not verified for this build). Logged with register: lines.").new_ok().new_test(),
         Item::new("more.veh_lights", "Lights", "Headlights normal, always on, or off (Off uses the earlier games' value; test it).", Kind::Choice(&LIGHT_LABELS)).new_test(),
         action("more.veh_windows_down", "Windows down", "Rolls every window down.").new_test(),
         action("more.veh_windows_up", "Windows up", "Rolls every window up.").new_test(),
@@ -1196,6 +1242,7 @@ mod tests {
                 "Character",
                 "Weapons",
                 "Vehicles",
+                "Motorbikes",
                 "Boats",
                 "Aircraft",
                 "Teleport",
@@ -1273,6 +1320,7 @@ mod tests {
                 .iter()
                 .filter(|i| i.id.starts_with(MODEL_PREFIX))
                 .count()
+                + p[MOTORBIKES_PAGE].items.iter().filter(|i| !i.header).count()
                 + p[BOATS_PAGE].items.len()
                 + p[AIRCRAFT_PAGE].items.len(),
             crate::catalog::VEHICLES.len()
@@ -1331,11 +1379,12 @@ mod tests {
                 .map(|i| &i.id[MODEL_PREFIX.len()..])
                 .collect()
         };
-        let (cars, boats, air) = (
+        let (mut cars, boats, air) = (
             models(VEHICLES_PAGE),
             models(BOATS_PAGE),
             models(AIRCRAFT_PAGE),
         );
+        cars.extend(models(MOTORBIKES_PAGE));
         // What the game's category table says each of the 14 is (gta6master's export of it).
         let moved_boats = [
             "blade500",
@@ -1543,6 +1592,61 @@ mod duplicate_tests {
             let ids = dups(page.items.iter().map(|i| i.id));
             assert!(ids.is_empty(), "{}: duplicate row ids {ids:?}", page.title);
         }
+    }
+
+    /// v0.5.1: the spawn tabs (Vehicles with its class headers, Motorbikes, Boats, Aircraft) list every catalog model
+    /// exactly once, each under the header of its game class, and no label twice on a tab.
+    #[test]
+    fn every_vehicle_is_listed_once_under_its_class() {
+        use crate::classes::{Group, group_of};
+        let p = pages();
+        let spawn = [VEHICLES_PAGE, MOTORBIKES_PAGE, BOATS_PAGE, AIRCRAFT_PAGE];
+        let mut all = Vec::new();
+        for &page in &spawn {
+            let mut header: Option<&str> = None;
+            let mut labels = Vec::new();
+            for i in &p[page].items {
+                if i.header {
+                    header = Some(i.id);
+                    continue;
+                }
+                let Some(model) = i.id.strip_prefix(MODEL_PREFIX) else { continue };
+                all.push(model);
+                labels.push(i.label.to_ascii_lowercase());
+                match group_of(model) {
+                    Some(g) => {
+                        assert_eq!(header, Some(g.id()), "{model} under the wrong header");
+                        assert_eq!(page == MOTORBIKES_PAGE, g.motorbike(), "{model} on the wrong tab");
+                    }
+                    None => assert!(page == BOATS_PAGE || page == AIRCRAFT_PAGE, "{model} has no class"),
+                }
+            }
+            assert_eq!(dups(labels.into_iter()), Vec::<String>::new(), "{}: duplicate labels", p[page].title);
+        }
+        assert_eq!(dups(all.iter().copied()), Vec::<&str>::new(), "a model on two tabs or twice");
+        assert_eq!(all.len(), VEHICLES.len());
+        for (_, m) in VEHICLES {
+            assert!(all.contains(&m), "{m} missing");
+        }
+        // Each header once, and only with rows under it.
+        for &page in &spawn {
+            let headers: Vec<&str> = p[page].items.iter().filter(|i| i.header).map(|i| i.id).collect();
+            assert_eq!(dups(headers.iter().copied()), Vec::<&str>::new());
+        }
+        let count = |g: Group| VEHICLES.iter().filter(|(_, m)| group_of(m) == Some(g)).count();
+        assert_eq!(count(Group::Motorcycles) + count(Group::Bicycles), 27);
+        assert_eq!(p[MOTORBIKES_PAGE].items.iter().filter(|i| !i.header).count(), 27);
+        assert_eq!(count(Group::Exotic), 7);
+        assert_eq!(count(Group::Regular), 52);
+    }
+
+    #[test]
+    fn a_listed_model_the_catalog_lacks_goes_under_your_list() {
+        let split = by_class(vehicle_items(["mycar", "sanchez"].into_iter()));
+        assert_eq!(split.vehicles[0].id, "hdr.cars.yours");
+        assert_eq!(split.vehicles[1].id, "model.mycar");
+        assert!(split.vehicles.iter().all(|i| i.id != "model.sanchez"));
+        assert!(split.motorbikes.iter().any(|i| i.id == "model.sanchez"));
     }
 
     #[test]

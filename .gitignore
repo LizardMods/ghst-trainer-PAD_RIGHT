@@ -1,2 +1,4 @@
 /target
 *.log
+# Preview pictures (GTA Wiki or game images) are never committed: players add their own beside the DLL.
+ghst-previews/

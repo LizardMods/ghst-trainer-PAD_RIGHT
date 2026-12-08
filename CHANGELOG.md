@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.5.1
+
+- **The in-world preview is gone.** v0.5.0's floating, spinning copy of the highlighted vehicle (spawned a few
+  metres ahead) is removed with all its code (`game_actions/preview.rs`, the per-update hook, the menu's selection
+  channel): nothing is spawned, frozen or left behind for a preview any more.
+- **Preview box under the menu** (Settings > Previews, on by default; green and orange). While a vehicle or weapon
+  row is highlighted, a box 12 px under the menu shows the picture and the row's name, laid out as
+  `mockups/preview-vehicle.png` (480 x 320: PREVIEW header with the stars and Vehicle / Weapon, the picture fitted
+  in a 464 x 216 well with rounded corners, the caption strip). It is painted on the CPU into the menu's own window;
+  pictures are decoded by GDI+ (PNG, JPG, BMP; `gdiplus.dll` loaded on first use). **No pictures ship**, in git or
+  in the release: put your own in `ghst-previews\vehicles\<model>.png` and `ghst-previews\weapons\<name>.png`
+  beside the DLL (weapon names in lower case, `-` for spaces and signs: `duke-1922.png`). A row without a file shows
+  "No picture" and the file it looked for. `ghst-previews/` is in `.gitignore`.
+- **Motorbikes tab** (new, between Vehicles and Boats): Motorcycles (19) and Bicycles (8), green and orange. The tab
+  bar narrows its pitch to fit ten tabs; the tab has its own icon.
+- **Vehicles tab split by the game's own class** (gta6master's PS5 catalog, `category_en`, all 325 models matched):
+  Regular (compacts, sedans, coupes) 52, SUVs & pickups 43, Muscle 15, Sports 13, Exotic (super) 7, Classics 9,
+  Off-road 6, Vans, buses & utility 33, Trucks & industrial 21, Emergency 4, Military 3, Trailers 28, Trains 9. The
+  game has no luxury class, so there is no Luxury group. Headers hide while you type, so search lists every model.
+  Models of `ghst-trainer-vehicles.txt` the catalog lacks come first under Your list. Every model is on exactly one
+  tab, once (tested). `classes::TRAINS` gains airmule, metromule and tankercar (Teleport vehicle leaves them alone).
+- **Register vehicle fixed** (green and orange). Cause: it only cleared the stolen flag, set the owned-by-player
+  flag, unlocked and removed the tracker, then told you to drive into a Paint & Spray; nothing the game keeps as
+  ownership was changed, and its one log line said `spawnclean: register:`. Now it also does what worldsmith by
+  worldsmithh's `garage::legitimize` does on a car (re-implemented, credited in NOTICE.md): the owned decorator
+  `0x05C88851` and `0x2819DF1C` on, `0xEFBEAB71` off (`DECOR_SET_BOOL`), `_0x61DEA2C9752A9062 (vehicle, false)` and
+  `SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER`, reads the decorators and the stolen flag back, and says "Registered" only
+  if the car reads not stolen with the owned decorator on. Each step is a `register:` log line. Not done: adding the
+  car to your garage list (worldsmith's inventory record needs functions at fixed offsets not verified for 1.0.2.1).
+
 ## v0.5.0
 
 Trainer VI features GHST was missing, worldsmith by worldsmithh's methods re-implemented in GHST's own code (no

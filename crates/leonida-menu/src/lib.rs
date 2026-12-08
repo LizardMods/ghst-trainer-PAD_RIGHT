@@ -29,12 +29,15 @@ pub mod config;
 pub mod font;
 #[cfg(windows)]
 pub mod gdi;
+#[cfg(windows)]
+mod gdiplus;
 pub mod hotkeys;
 pub mod input;
 pub mod knobs;
 pub mod model;
 pub mod paint;
 pub mod peds;
+pub mod picture;
 #[cfg(windows)]
 mod poll;
 pub mod theme;
