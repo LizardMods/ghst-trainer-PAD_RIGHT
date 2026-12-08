@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.5.0 (not released)
+## v0.5.0
 
 Trainer VI features GHST was missing, worldsmith by worldsmithh's methods re-implemented in GHST's own code (no
 worldsmith code copied; credited in NOTICE.md). All new or changed rows are green and orange: test them in game.
