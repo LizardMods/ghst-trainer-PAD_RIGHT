@@ -28,13 +28,6 @@ const C765E: u64 = 0x765E_EACC_6CBC_DD50; // (ped, int law, entity)
 const C18C6: u64 = 0x18C6_0475_1D80_CE34; // (ped, int, bool)
 const F503: u64 = 0xF503_5A70_634E_D585; // ()
 
-/// The most stars.
-pub(super) use super::fixes::MOST_STARS;
-
-/// The next wanted level for "+1 star".
-pub fn plus_one(now: Option<i32>) -> i32 {
-    (now.unwrap_or(0) + 1).clamp(1, MOST_STARS)
-}
 
 impl Game {
     /// # Safety
@@ -132,14 +125,6 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn plus_one_star_goes_up_one_and_stops_at_six() {
-        assert_eq!(plus_one(None), 1);
-        assert_eq!(plus_one(Some(0)), 1);
-        assert_eq!(plus_one(Some(3)), 4);
-        assert_eq!(plus_one(Some(6)), 6);
-    }
 
     #[test]
     fn the_heat_natives_take_the_slots_passed() {

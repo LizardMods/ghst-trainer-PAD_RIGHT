@@ -9,9 +9,14 @@ worldsmith code copied; credited in NOTICE.md). All new or changed rows are gree
   to 1 when off) with the title's `Ped_SetDamageMultiplier` (VIper's `PED_SET_DAMAGE_MULTIPLIER`, +0x04BE3640,
   found by VIper's bytes), as worldsmith's `set_god` does when `SET_ENTITY_INVINCIBLE` is not enough. Both paths are
   logged; God mode only fails if both fail.
-- **Police: three new rows** after Clear wanted level: **Clear wanted level and heat** (worldsmith's `clear_all`:
-  the police incident, the law's records on you and your vehicle, police reports), **+1 star** and **Max wanted**
-  (6). These overlap the existing Wanted level number and Clear wanted level rows; see the duplicate sweep below.
+- **Police: one new row**, **Clear wanted level and heat** (worldsmith's `clear_all`: the police incident, the
+  law's records on you and your vehicle, police reports). **Duplicate sweep:** the old **Clear wanted level** row
+  is removed and its hotkey Shift+F5 (ini `clear_wanted`, unchanged) now runs Clear wanted level and heat. The
+  **Wanted level** number (0-6) stays; the separate **+1 star** and **Max wanted** rows were dropped because the
+  number already reaches 0-6.
+- **Duplicate native constants:** `SET_ENTITY_HEADING` is now defined once (in `viper.rs`), and
+  `IS_SCREEN_FADED_OUT` and `IS_CUTSCENE_PLAYING` once (in `character_swap.rs`); preview and teleport vehicle use
+  those. Earlier, 7 other repeats were merged.
 - **Money: preset buttons.** Player > Money is now eight buttons, **+$10,000, +$20,000, +$30,000, +$40,000,
   +$100,000, +$200,000, +$500,000, +$1,000,000**, each added at once through the game's inventory reward, and
   **Wallet & bank status**. If the new total would pass the $20,000 wallet limit, the limit is lifted first with

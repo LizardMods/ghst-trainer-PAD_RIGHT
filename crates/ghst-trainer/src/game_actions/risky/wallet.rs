@@ -1,17 +1,11 @@
-//! Player > Money > Set cash past $20,000 (RISKY): writes the cash item's amount itself, after KillianG's
-//! gta6-mod-sdk `src/game/wallet.cpp` and `docs/build-6AF783D4.md` "Wallet" (MIT). The way, the offsets and the
-//! byte signatures are theirs; the code is GHST's.
+//! The wallet limit entry of the cash item, and the wallet & bank balances (KillianG's gta6-mod-sdk
+//! `src/game/wallet.cpp` and `docs/build-6AF783D4.md` "Wallet", MIT: the way, the offsets and the byte signatures
+//! are theirs; the code is GHST's). Cash is an inventory item (`currency_cash`), and its 64-bit amount at item
+//! `+0x18` is the balance. From v0.5.0 the money presets lift the wallet limit here when the total would pass
+//! $20,000; the direct Set cash write of v0.4.4 is gone.
 //!
-//! The game's own reward (the Add money row) stops at the $20,000 cash limit. Cash is an inventory item
-//! (`currency_cash`), and its 64-bit amount at item `+0x18` is the balance, so this row finds that item the way the
-//! game's balance getter does and writes a new amount, at most [`MAX_CASH`]. Whether the game keeps an amount over
-//! $20,000 (or resets it, or refuses it in a purchase or a save) is not known: GHST reads it back after
-//! [`RECHECK`] and logs what it sees.
-//!
-//! On top of the Add money gate (1.0.2.1's stamp, three function starts, `money = yes`), every function this
-//! row calls must start with KillianG's bytes ([`SIGNATURES`]), and before it writes, three readings must agree:
-//! the item's amount, the game's balance getter (+0xb1ef00, what Add money reads) and the game's cash getter
-//! (+0xb7c9e0, what KillianG reads). Every memory read of the game's objects goes through `ReadProcessMemory`,
+//! On top of the money gate (1.0.2.1's stamp, three function starts, and `money` not `no`), every function this
+//! module calls must start with KillianG's bytes ([`SIGNATURES`]). Every memory read of the game's objects goes through `ReadProcessMemory`,
 //! so a wrong pointer fails the read instead of crashing; the game's functions are called directly (Rust has no
 //! SEH), which is why the signatures must match first. The player must be Jason or Lucia.
 //!
@@ -187,7 +181,7 @@ pub fn check(base: usize, build_ok: bool) {
     let _ = GATE.set(verdict);
 }
 
-/// Why Set cash is off, if it is.
+/// Why the wallet work (limit lift, balances) is off, if it is.
 pub fn missing_here(game: &Game) -> Result<(), String> {
     missing(game)?;
     match GATE.get() {

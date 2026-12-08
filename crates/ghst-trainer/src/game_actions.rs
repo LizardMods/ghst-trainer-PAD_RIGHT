@@ -131,10 +131,6 @@ pub enum Request {
     Money(u32),
     /// Player > Clear wanted level and heat: worldsmith by worldsmithh's heat clear ([`heat`]).
     HeatClear,
-    /// Player > +1 star: the wanted level one higher, at most 6 ([`heat::plus_one`]).
-    WantedPlusOne,
-    /// Player > Max wanted: 6 stars.
-    WantedMax,
     /// Player > Money > Wallet & bank status: the cash, stash, bank and total balances read ([`risky`]).
     MoneyStatus,
     /// Teleport > Teleport vehicle to waypoint: the driven land vehicle to the road node nearest the waypoint ([`tpveh`]).
@@ -898,14 +894,6 @@ impl Game {
             Request::Money(amount) => unsafe { self.start_money(amount, frame) },
             // SAFETY: forwarded from this function's contract.
             Request::HeatClear => unsafe { self.clear_wanted_and_heat() },
-            Request::WantedPlusOne => {
-                // SAFETY: forwarded from this function's contract.
-                let now = unsafe { self.wanted_now() };
-                // SAFETY: forwarded from this function's contract.
-                unsafe { self.wanted(heat::plus_one(now)) }
-            }
-            // SAFETY: forwarded from this function's contract.
-            Request::WantedMax => unsafe { self.wanted(heat::MOST_STARS) },
             // SAFETY: forwarded from this function's contract.
             Request::MoneyStatus => unsafe { self.money_status() },
             // SAFETY: forwarded from this function's contract.
@@ -1353,11 +1341,8 @@ fn ours(id: &str) -> bool {
                 | "weather.natural"
                 | "player.god"
                 | "player.wanted"
-                | "player.clear_wanted"
                 | "player.heat_clear"
                 | "teleport.vehicle_waypoint"
-                | "player.wanted_plus"
-                | "player.wanted_max"
                 | "player.never_wanted"
                 | "time.hour"
                 | "time.forward"
@@ -1429,11 +1414,8 @@ fn available(id: &str) -> Option<Result<(), String>> {
             .and_then(|()| character_swap::missing(game, id).map_or(Ok(()), Err)),
         "weapons.pickup" => game.ready(&[], true),
         "player.wanted"
-        | "player.clear_wanted"
         | "player.never_wanted"
-        | "player.heat_clear"
-        | "player.wanted_plus"
-        | "player.wanted_max" => game.wanted_ready(),
+        | "player.heat_clear" => game.wanted_ready(),
         "time.hour" | "time.forward" | "time.back" | "time.system" => {
             game.ready(CLOCK_SITES, false)
         }
@@ -1655,17 +1637,6 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
         ("player.heat_clear", _) => asked(
             Request::HeatClear,
             "Asked to clear the wanted level and the heat.".into(),
-        ),
-        ("player.wanted_plus", _) => {
-            asked(Request::WantedPlusOne, "Asked for one more star.".into())
-        }
-        ("player.wanted_max", _) => asked(
-            Request::WantedMax,
-            "Asked for the maximum wanted level.".into(),
-        ),
-        ("player.clear_wanted", _) => asked(
-            Request::Wanted(0),
-            "Asked for the wanted level to be cleared.".into(),
         ),
         ("player.god", Value::Bool(on)) => {
             // Shown at once; kept up on the title's thread while on.
@@ -2366,7 +2337,6 @@ mod tests {
             "player.heal",
             "player.god",
             "player.wanted",
-            "player.clear_wanted",
             "player.never_wanted",
             "time.hour",
             "time.forward",

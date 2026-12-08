@@ -90,7 +90,7 @@ fn at_cap(balance: i64, cap: i64) -> String {
         format!("the player already carries ${balance}, the raised wallet limit of ${cap}")
     } else {
         format!(
-            "the player already carries ${balance}, the game's ${cap} cash limit; spend some first, or turn on No wallet limit"
+            "the player already carries ${balance}, the game's ${cap} cash limit; spend some first"
         )
     }
 }

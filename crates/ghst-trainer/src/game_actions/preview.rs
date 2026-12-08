@@ -247,12 +247,8 @@ use leonida_sites::engine::Engine;
 use super::Game;
 use super::nat::N;
 
-/// `super::viper_port::HAS_MODEL_LOADED(hash)`: corroborated. GHST does not poll it for its own spawns (MandyMenu: it faults off a
-/// script); the preview runs on the title's thread like the deferred calls.
-const IS_SCREEN_FADED_OUT: u64 = 0x20D0_07B8_0AB8_D37F;
-/// worldsmith's IS_CUTSCENE_PLAYING.
-const IS_CUTSCENE_PLAYING: u64 = 0x5729_0336_25ED_A6F2;
-const SET_ENTITY_HEADING: u64 = 0xBA3B_9AE4_30D4_63F9;
+// The model, fade and cutscene checks use super::viper_port::HAS_MODEL_LOADED (corroborated; the preview runs on
+// the title's thread like the deferred calls) and character_swap's IS_SCREEN_FADED_OUT / IS_CUTSCENE_PLAYING.
 
 static START: OnceLock<Instant> = OnceLock::new();
 
@@ -307,8 +303,8 @@ impl Game {
         let in_vehicle = unsafe { self.my_vehicle_ptr() }.is_ok();
         // SAFETY: forwarded.
         let cutscene = unsafe {
-            self.native(IS_SCREEN_FADED_OUT, &[]).is_ok_and(|r| r[0] & 0xFF != 0)
-                || self.native(IS_CUTSCENE_PLAYING, &[]).is_ok_and(|r| r[0] & 0xFF != 0)
+            self.native(super::character_swap::IS_SCREEN_FADED_OUT, &[]).is_ok_and(|r| r[0] & 0xFF != 0)
+                || self.native(super::character_swap::IS_CUTSCENE_PLAYING, &[]).is_ok_and(|r| r[0] & 0xFF != 0)
         };
         let world = World {
             enabled: knobs::PREVIEWS.load(std::sync::atomic::Ordering::Relaxed),
@@ -484,7 +480,7 @@ impl Game {
         live.heading = spin(live.heading, dt);
         // SAFETY: natives on the preview's reference.
         unsafe {
-            let _ = self.native(SET_ENTITY_HEADING, &[vref[0], vref[1], u64::from(live.heading.to_bits())]);
+            let _ = self.native(super::viper::SET_ENTITY_HEADING, &[vref[0], vref[1], u64::from(live.heading.to_bits())]);
             let _ = self.native(N::FREEZE_ENTITY_POSITION.hash, &[vref[0], vref[1], 1]);
         }
     }

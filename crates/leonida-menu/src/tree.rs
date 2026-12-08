@@ -479,16 +479,13 @@ pub fn pages() -> Vec<Page> {
                 Kind::Number { min: 0.0, max: 6.0, step: 1.0, decimals: 0, suffix: "" },
             )
             .new_test(),
-            action("player.clear_wanted", "Clear wanted level", "Lose the police at once. Hotkey Shift+F5 (VIper: F7).").new_test(),
             action(
                 "player.heat_clear",
                 "Clear wanted level and heat",
-                "Loses the police and clears the heat: your police incident, the law's records on you and your vehicle, and police reports (worldsmith by worldsmithh's way).",
+                "Hotkey Shift+F5 (VIper: F7). Loses the police and clears the heat: your police incident, the law's records on you and your vehicle, and police reports (worldsmith by worldsmithh's way).",
             )
             .new_ok()
             .new_test(),
-            action("player.wanted_plus", "+1 star", "One more star, up to 6.").new_ok().new_test(),
-            action("player.wanted_max", "Max wanted", "6 stars.").new_ok().new_test(),
             toggle("player.never_wanted", "Never wanted", "The police never come after you. Hotkey Shift+F6 (VIper: F8).").new_test(),
             Item::header("hdr.player.more", "More (v0.4.0)"),
             toggle("more.invisible", "Invisible", "Nobody sees you.").new_ok(),

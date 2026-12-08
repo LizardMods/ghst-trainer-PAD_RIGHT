@@ -133,7 +133,7 @@ impl Game {
             self.set_position(veh, at, true)
                 .map_err(|w| format!("tpveh: the vehicle could not be moved: {w}"))?;
             let turned = self
-                .native(SET_ENTITY_HEADING, &[vref[0], vref[1], u64::from(heading.to_bits())])
+                .native(super::viper::SET_ENTITY_HEADING, &[vref[0], vref[1], u64::from(heading.to_bits())])
                 .is_ok();
             let grounded = self.place_on_ground(veh).is_ok();
             let stopped = self
@@ -155,7 +155,6 @@ impl Game {
     }
 }
 
-const SET_ENTITY_HEADING: u64 = 0xBA3B_9AE4_30D4_63F9;
 
 fn log_tp(line: &str) {
     crate::log::line(&format!("tpveh: {line}"));
