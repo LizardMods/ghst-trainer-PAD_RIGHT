@@ -59,7 +59,8 @@ pub struct Config {
     pub prop: u64,
     /// The key held for NOS (a virtual-key code; Left Shift by default).
     pub nos_key: u8,
-    /// `[risky] money`: Player > Money may call the game's inventory reward (ONLINE/RISKY). Off by default.
+    /// `[risky] money`: Player > Money may call the game's inventory reward (ONLINE/RISKY). On by default since
+    /// v0.5.0 (a missing ini or a missing key); only `money = no` turns it off.
     pub money: bool,
 }
 
@@ -81,7 +82,7 @@ impl Default for Config {
             companion: 0,
             prop: 0,
             nos_key: DEFAULT_NOS_KEY,
-            money: false,
+            money: true,
         }
     }
 }
@@ -398,11 +399,15 @@ mod tests {
     }
 
     #[test]
-    fn nos_key_and_risky_money_read_and_default_off() {
+    fn nos_key_and_risky_money_read_and_default_on() {
         assert!(
-            !Config::default().money,
-            "money is off unless the user turns it on"
+            Config::default().money,
+            "money is on unless the user sets money = no"
         );
+        let (c, _) = parse("[trainer]\nvehicle = bati\n");
+        assert!(c.money, "a missing key leaves money on");
+        let (c, _) = parse("[risky]\nmoney = no\n");
+        assert!(!c.money, "money = no turns it off");
         let (c, notes) = parse("[trainer]\nnos_key = x\n[risky]\nmoney = yes\n");
         assert!(notes.is_empty(), "{notes:?}");
         assert_eq!(c.nos_key, b'X');

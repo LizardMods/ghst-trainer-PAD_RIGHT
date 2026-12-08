@@ -55,13 +55,16 @@ use crate::log::line as log;
 use crate::mem;
 use crate::place;
 
-mod character;
 mod character_swap;
 mod fixes;
+mod god;
 mod ground;
+mod heat;
 mod more;
 mod nat;
 mod risky;
+mod tpveh;
+mod preview;
 mod viper;
 mod viper_port;
 pub use viper::configure;
@@ -126,10 +129,12 @@ pub enum Request {
     SpawnHeld(u64),
     /// Player > Money: so much story money ([`risky`]); off unless the ini allows it.
     Money(u32),
-    /// Player > Money > Set cash: the cash item's amount written ([`risky`]); off unless the ini allows it.
-    SetCash(u32),
-    /// Player > Money > No wallet limit: the cash definition's wallet limit lifted or put back ([`risky`]).
-    WalletLimit(bool),
+    /// Player > Clear wanted level and heat: worldsmith by worldsmithh's heat clear ([`heat`]).
+    HeatClear,
+    /// Player > Money > Wallet & bank status: the cash, stash, bank and total balances read ([`risky`]).
+    MoneyStatus,
+    /// Teleport > Teleport vehicle to waypoint: the driven land vehicle to the road node nearest the waypoint ([`tpveh`]).
+    TeleportVehicle,
 }
 
 /// The title's functions, each at the address its pattern gave.
@@ -827,14 +832,25 @@ impl Game {
                 GOD.store(on, Ordering::Relaxed);
                 GOD_AT.store(frame, Ordering::Relaxed);
                 // SAFETY: forwarded from this function's contract; PLAYER_PED_ID takes no arguments.
-                let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
-                if me[0] == 0 {
-                    return Err("no player reference".into());
-                }
+                let me = unsafe { self.native(PLAYER_PED_ID, &[]) }.unwrap_or([0; 4]);
                 // SAFETY: as above; SET_ENTITY_INVINCIBLE with the reference's two slots and on or off.
-                unsafe { self.native(SET_ENTITY_INVINCIBLE, &[me[0], me[1], u64::from(on)]) }?;
+                let native = if me[0] == 0 && me[1] == 0 {
+                    Err("no player reference".to_owned())
+                } else {
+                    unsafe { self.native(SET_ENTITY_INVINCIBLE, &[me[0], me[1], u64::from(on)]) }
+                        .map(|_| "SET_ENTITY_INVINCIBLE".to_owned())
+                };
+                // The fallback (worldsmith by worldsmithh's `set_god`): the damage multipliers, always set too,
+                // since the native alone was reported broken.
+                let fallback = self.god_damage_fallback(on);
+                let text =
+                    |r: Result<String, String>| r.unwrap_or_else(|why| format!("not done: {why}"));
+                if let (Err(a), Err(b)) = (&native, &fallback) {
+                    return Err(format!("god mode: {a} and {b}"));
+                }
+                let how = format!("{}; {}", text(native), text(fallback));
                 Ok(format!(
-                    "god mode {} (the player's reference {:#x} {:#x})",
+                    "god mode {} ({how}; the player's reference {:#x} {:#x})",
                     if on { "on" } else { "off" },
                     me[0],
                     me[1]
@@ -876,8 +892,12 @@ impl Game {
             Request::More(m, value) => unsafe { self.more(m, value) },
             Request::Heal => unsafe { self.heal(frame) },
             Request::Money(amount) => unsafe { self.start_money(amount, frame) },
-            Request::SetCash(amount) => unsafe { self.set_cash(amount, frame) },
-            Request::WalletLimit(on) => unsafe { self.set_wallet_limit(on, frame) },
+            // SAFETY: forwarded from this function's contract.
+            Request::HeatClear => unsafe { self.clear_wanted_and_heat() },
+            // SAFETY: forwarded from this function's contract.
+            Request::MoneyStatus => unsafe { self.money_status() },
+            // SAFETY: forwarded from this function's contract.
+            Request::TeleportVehicle => unsafe { self.teleport_vehicle_to_waypoint() },
         }
     }
 
@@ -921,7 +941,7 @@ impl Game {
     /// The title's vehicle spawn: the function its vehicle cheats call with their model's key, read from their
     /// code through the cheat table ([`spawn_call_target`]). Every handler of that form must call the same function,
     /// inside the image, and there must be two or more of them, or the table is not what it was taken for.
-    fn spawn_function(&self) -> Result<usize, String> {
+    pub(super) fn spawn_function(&self) -> Result<usize, String> {
         let table = self
             .at(Site::CheatTable)
             .ok_or("the title's cheat table was not found")?;
@@ -1052,8 +1072,8 @@ impl Game {
                             | Request::Heal
                             | Request::Wanted(_)
                             | Request::Money(_)
-                            | Request::SetCash(_)
-                            | Request::WalletLimit(_)
+                            | Request::MoneyStatus
+                            | Request::TeleportVehicle
                     ) || viper::is_waypoint(&request)
                     {
                         knobs::notify(why, true);
@@ -1089,7 +1109,9 @@ impl Game {
         // SAFETY: forwarded from this function's contract.
         unsafe { self.keep_more(frame) };
         // SAFETY: forwarded from this function's contract.
-        if risky::busy() && !unsafe { self.keep_set_cash(frame) } {
+        unsafe { self.keep_preview() };
+        // SAFETY: forwarded from this function's contract.
+        if risky::busy() {
             // SAFETY: forwarded from this function's contract.
             unsafe { self.keep_money(frame) };
         }
@@ -1319,7 +1341,8 @@ fn ours(id: &str) -> bool {
                 | "weather.natural"
                 | "player.god"
                 | "player.wanted"
-                | "player.clear_wanted"
+                | "player.heat_clear"
+                | "teleport.vehicle_waypoint"
                 | "player.never_wanted"
                 | "time.hour"
                 | "time.forward"
@@ -1365,12 +1388,6 @@ fn available(id: &str) -> Option<Result<(), String>> {
                 .and_then(|()| more::missing(game, m).map_or(Ok(()), Err)),
         );
     }
-    if id == risky::SET_CASH {
-        return Some(
-            game.ready(&[], false)
-                .and_then(|()| risky::set_cash_missing(game)),
-        );
-    }
     if risky::ours(id) {
         return Some(game.ready(&[], false).and_then(|()| risky::missing(game)));
     }
@@ -1396,7 +1413,9 @@ fn available(id: &str) -> Option<Result<(), String>> {
             .ready(&[], true)
             .and_then(|()| character_swap::missing(game, id).map_or(Ok(()), Err)),
         "weapons.pickup" => game.ready(&[], true),
-        "player.wanted" | "player.clear_wanted" | "player.never_wanted" => game.wanted_ready(),
+        "player.wanted"
+        | "player.never_wanted"
+        | "player.heat_clear" => game.wanted_ready(),
         "time.hour" | "time.forward" | "time.back" | "time.system" => {
             game.ready(CLOCK_SITES, false)
         }
@@ -1424,9 +1443,6 @@ fn value(id: &str) -> Option<Value> {
     }
     if let Some(m) = more::feat(id) {
         return Some(more::value(m));
-    }
-    if let Some(v) = risky::value(id) {
-        return Some(v);
     }
     let game = GAME.get()?;
     Some(match id {
@@ -1506,24 +1522,14 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
             Some(risky::Ask::Grant(amount)) => {
                 ask(Request::Money(amount));
                 Some(format!(
-                    "Money (ONLINE/RISKY): ${amount} asked for; every step is in ghst-trainer.log."
+                    "Money (ONLINE/RISKY): +${amount} asked for; every step is in ghst-trainer.log (money: lines)."
                 ))
             }
-            Some(risky::Ask::Limit(on)) => {
-                ask(Request::WalletLimit(on));
-                Some(format!(
-                    "No wallet limit {}: asked the game; every step is in ghst-trainer.log.",
-                    if on { "on" } else { "off" }
-                ))
+            Some(risky::Ask::Status) => {
+                ask(Request::MoneyStatus);
+                Some("Wallet & bank status: asked the game; see the footer and ghst-trainer.log.".into())
             }
-            Some(risky::Ask::Write(amount)) => {
-                ask(Request::SetCash(amount));
-                Some(format!(
-                    "Set cash (RISKY): ${amount} more asked for, up to ${}; back up your save first. Every step is in ghst-trainer.log.",
-                    risky::MAX_CASH
-                ))
-            }
-            None => Some("Amount chosen.".to_owned()),
+            None => None,
         }));
     }
     Some(match (id, value) {
@@ -1624,9 +1630,13 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
                 format!("Asked for wanted level {level}.{note}"),
             )
         }
-        ("player.clear_wanted", _) => asked(
-            Request::Wanted(0),
-            "Asked for the wanted level to be cleared.".into(),
+        ("teleport.vehicle_waypoint", _) => asked(
+            Request::TeleportVehicle,
+            "Asked to move your vehicle to the road nearest the waypoint (tpveh: lines in the log).".into(),
+        ),
+        ("player.heat_clear", _) => asked(
+            Request::HeatClear,
+            "Asked to clear the wanted level and the heat.".into(),
         ),
         ("player.god", Value::Bool(on)) => {
             // Shown at once; kept up on the title's thread while on.
@@ -2316,7 +2326,7 @@ mod tests {
         // Every row but the menu's own and the teleports (the menu's player hook) is the game actions'.
         for id in &ids {
             let menus = id.starts_with("go.")
-                || id.starts_with("teleport.")
+                || (id.starts_with("teleport.") && *id != "teleport.vehicle_waypoint")
                 || id.starts_with("menu.")
                 || id.starts_with("settings.")
                 || id.starts_with("hdr.")
@@ -2327,7 +2337,6 @@ mod tests {
             "player.heal",
             "player.god",
             "player.wanted",
-            "player.clear_wanted",
             "player.never_wanted",
             "time.hour",
             "time.forward",
@@ -2343,7 +2352,7 @@ mod tests {
         assert!(
             ids.iter()
                 .filter(|id| ours(id))
-                .all(|id| !id.starts_with("go.") && !id.starts_with("teleport."))
+                .all(|id| !id.starts_with("go.") && (!id.starts_with("teleport.") || *id == "teleport.vehicle_waypoint"))
         );
         assert!(
             ids.iter()

@@ -1,17 +1,11 @@
-//! Player > Money > Set cash past $20,000 (RISKY): writes the cash item's amount itself, after KillianG's
-//! gta6-mod-sdk `src/game/wallet.cpp` and `docs/build-6AF783D4.md` "Wallet" (MIT). The way, the offsets and the
-//! byte signatures are theirs; the code is GHST's.
+//! The wallet limit entry of the cash item, and the wallet & bank balances (KillianG's gta6-mod-sdk
+//! `src/game/wallet.cpp` and `docs/build-6AF783D4.md` "Wallet", MIT: the way, the offsets and the byte signatures
+//! are theirs; the code is GHST's). Cash is an inventory item (`currency_cash`), and its 64-bit amount at item
+//! `+0x18` is the balance. From v0.5.0 the money presets lift the wallet limit here when the total would pass
+//! $20,000; the direct Set cash write of v0.4.4 is gone.
 //!
-//! The game's own reward (the Add money row) stops at the $20,000 cash limit. Cash is an inventory item
-//! (`currency_cash`), and its 64-bit amount at item `+0x18` is the balance, so this row finds that item the way the
-//! game's balance getter does and writes a new amount, at most [`MAX_CASH`]. Whether the game keeps an amount over
-//! $20,000 (or resets it, or refuses it in a purchase or a save) is not known: GHST reads it back after
-//! [`RECHECK`] and logs what it sees.
-//!
-//! On top of the Add money gate (1.0.2.1's stamp, three function starts, `money = yes`), every function this
-//! row calls must start with KillianG's bytes ([`SIGNATURES`]), and before it writes, three readings must agree:
-//! the item's amount, the game's balance getter (+0xb1ef00, what Add money reads) and the game's cash getter
-//! (+0xb7c9e0, what KillianG reads). Every memory read of the game's objects goes through `ReadProcessMemory`,
+//! On top of the money gate (1.0.2.1's stamp, three function starts, and `money` not `no`), every function this
+//! module calls must start with KillianG's bytes ([`SIGNATURES`]). Every memory read of the game's objects goes through `ReadProcessMemory`,
 //! so a wrong pointer fails the read instead of crashing; the game's functions are called directly (Rust has no
 //! SEH), which is why the signatures must match first. The player must be Jason or Lucia.
 //!
@@ -23,23 +17,15 @@
 //! (WorldSmithTrainerVI, GPL-3.0-or-later, `core/src/wallet.rs`): see NOTICE.md. No worldsmith code is copied.
 
 use std::sync::atomic::Ordering;
-use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::sync::OnceLock;
 
-use leonida_menu::knobs;
-use leonida_menu::peds;
 
 use super::super::Game;
-use super::{BUSY, CASH_CAP, CASH_CURRENCY, CASH_ITEM, NO_LIMIT, missing};
+use super::{CASH_CURRENCY, CASH_ITEM, NO_LIMIT, missing};
 use crate::log::line as log;
 use crate::mem;
 
-/// The most this row sets (KillianG stops at $2,000,000,000; acedeeno asked for $2,000,000).
-pub const MAX_CASH: i64 = 2_000_000;
-/// How long after the write the amount is read again, to see whether the game put it back.
-pub const RECHECK: Duration = Duration::from_secs(5);
 
-const ITEM_QUANTITY: usize = 0x18;
 const ITEM_DEFINITION: usize = 0x38;
 const DEFINITION_HASH: usize = 0x08;
 
@@ -195,7 +181,7 @@ pub fn check(base: usize, build_ok: bool) {
     let _ = GATE.set(verdict);
 }
 
-/// Why Set cash is off, if it is.
+/// Why the wallet work (limit lift, balances) is off, if it is.
 pub fn missing_here(game: &Game) -> Result<(), String> {
     missing(game)?;
     match GATE.get() {
@@ -205,51 +191,9 @@ pub fn missing_here(game: &Game) -> Result<(), String> {
     }
 }
 
-/// The amount Set cash writes: `before` plus `asked`, at most [`MAX_CASH`]; `None` when that is no more.
-pub fn new_amount(before: i64, asked: i64) -> Option<i64> {
-    let after = before.saturating_add(asked.max(0)).min(MAX_CASH);
-    (after > before).then_some(after)
-}
 
-/// A believable balance (KillianG's bound).
-fn plausible(v: i64) -> bool {
-    (0..=1_000_000_000_000).contains(&v)
-}
 
-/// The three readings of the cash, which must agree before a write.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Readings {
-    /// The cash item's amount (`+0x18`).
-    pub item: i64,
-    /// The game's balance getter (+0xb1ef00), what Add money reads.
-    pub balance: Option<i64>,
-    /// The game's cash getter (+0xb7c9e0).
-    pub cash: Option<i64>,
-}
 
-impl Readings {
-    pub fn agree(&self) -> bool {
-        self.balance == Some(self.item) && self.cash == Some(self.item)
-    }
-
-    pub fn describe(&self) -> String {
-        let show = |v: Option<i64>| v.map_or_else(|| "unreadable".to_owned(), |v| format!("${v}"));
-        format!(
-            "item amount ${}, balance getter +0xb1ef00 {}, cash getter +0xb7c9e0 {}",
-            self.item,
-            show(self.balance),
-            show(self.cash)
-        )
-    }
-}
-
-struct Recheck {
-    owner: usize,
-    wrote: i64,
-    before: i64,
-    at: Instant,
-}
-static RECHECKING: Mutex<Option<Recheck>> = Mutex::new(None);
 
 /// The cash item definition's limits: a table of 16-byte entries at `+0x40`, their count (u16) at `+0x48`; an
 /// entry holds an i64 limit at `+0` and a slot hash at `+8`. The wallet slot (`0xF8248DC6`) holds $20,000, the
@@ -375,133 +319,6 @@ impl Game {
         Ok(scan.items[..scan.count].to_vec())
     }
 
-    /// The one cash item of `owner` and the three readings.
-    ///
-    /// # Safety
-    /// As [`Game::cash_items`].
-    unsafe fn cash_item(&self, owner: usize) -> Result<(usize, Readings), String> {
-        // SAFETY: forwarded.
-        let items = unsafe { self.cash_items(owner) }?;
-        let [item] = items[..] else {
-            return Err(format!("{} cash items were found, not one", items.len()));
-        };
-        let definition = mem::read_u64(item + ITEM_DEFINITION).unwrap_or(0) as usize;
-        let hash = super::super::read_u32(definition + DEFINITION_HASH);
-        if definition == 0 || hash != Some(CASH_ITEM) {
-            return Err(format!(
-                "the item at {item:#x} is not cash (type {hash:x?})"
-            ));
-        }
-        let amount = mem::read_u64(item + ITEM_QUANTITY)
-            .map(|v| v as i64)
-            .filter(|v| plausible(*v))
-            .ok_or("the cash item's amount does not read")?;
-        let readings = Readings {
-            item: amount,
-            // SAFETY: forwarded; the gate passed.
-            balance: unsafe { self.balance(owner) },
-            cash: Some(self.getter(LOCAL_CASH)).filter(|v| plausible(*v)),
-        };
-        Ok((item, readings))
-    }
-
-    /// Player > Money > Set cash: writes the new amount once, then reads it back after [`RECHECK`].
-    ///
-    /// # Safety
-    /// On the title's thread, from the deferred call.
-    pub(in super::super) unsafe fn set_cash(
-        &self,
-        amount: u32,
-        frame: u64,
-    ) -> Result<String, String> {
-        missing_here(self)?;
-        if BUSY.swap(true, Ordering::Relaxed) {
-            return Err("money is already being added".into());
-        }
-        // SAFETY: forwarded; the gates passed.
-        let done = unsafe { self.set_cash_now(amount, frame) };
-        if done.is_err() {
-            BUSY.store(false, Ordering::Relaxed);
-        }
-        done.map_err(|why| format!("Cash not set: {why}."))
-    }
-
-    unsafe fn set_cash_now(&self, amount: u32, frame: u64) -> Result<String, String> {
-        // SAFETY: forwarded.
-        let model = unsafe { self.player_model() }?;
-        if model != peds::JASON && model != peds::LUCIA {
-            return Err(
-                "story mode only: play as Jason or Lucia (switch back from another character)"
-                    .into(),
-            );
-        }
-        // SAFETY: forwarded.
-        let owner = unsafe { self.inventory() };
-        if owner < 0x10000 {
-            return Err("the player's inventory was not given".into());
-        }
-        // SAFETY: forwarded.
-        let (item, before) = unsafe { self.cash_item(owner) }?;
-        log(&format!(
-            "update {frame}: set cash (RISKY): before: {}; cash item at {item:#x}",
-            before.describe()
-        ));
-        if !before.agree() {
-            return Err(format!(
-                "the game's readings of the cash do not agree ({}); nothing written",
-                before.describe()
-            ));
-        }
-        let Some(after) = new_amount(before.item, i64::from(amount)) else {
-            return Err(format!(
-                "the player already carries ${}, the most Set cash sets is ${MAX_CASH}",
-                before.item
-            ));
-        };
-        if !mem::write(item + ITEM_QUANTITY, &after.to_le_bytes()) {
-            return Err("the cash item's amount could not be written".into());
-        }
-        // SAFETY: forwarded.
-        let now = unsafe { self.cash_item(owner) };
-        let hud = self.post_hud();
-        log(&format!(
-            "update {frame}: set cash (RISKY): wrote ${after} (was ${}); right after: {}; {hud}",
-            before.item,
-            now.as_ref().map_or_else(
-                |why| format!("re-read failed: {why}"),
-                |(_, r)| r.describe()
-            ),
-        ));
-        *RECHECKING.lock().unwrap_or_else(|e| e.into_inner()) = Some(Recheck {
-            owner,
-            wrote: after,
-            before: before.item,
-            at: Instant::now(),
-        });
-        Ok(format!(
-            "Set cash (RISKY): ${} -> ${after}; checking in {} s if the game keeps it (back up your save first).",
-            before.item,
-            RECHECK.as_secs()
-        ))
-    }
-
-    /// Posts the HUD's "wallet updated" message with the four balances, as the game's wallet handler does.
-    fn post_hud(&self) -> String {
-        let (cash, stash, bank, total) = (
-            self.getter(LOCAL_CASH),
-            self.getter(LOCAL_STASH),
-            self.getter(LOCAL_BANK),
-            self.getter(LOCAL_TOTAL),
-        );
-        let post: unsafe extern "win64" fn(i64, i64, i64, i64) =
-            // SAFETY: signature checked.
-            unsafe { std::mem::transmute(self.rva(WALLET_HUD_UPDATE)) };
-        // SAFETY: as the game's wallet-changed handler calls it.
-        unsafe { post(total, cash, stash, bank) };
-        format!(
-            "HUD update posted (total ${total}, cash ${cash}, stash ${stash}, bank ${bank}); the HUD may redraw only on the next purchase"
-        )
-    }
 
     /// The wallet limit entry of the cash item `item`: its address and the i64 it holds.
     fn wallet_limit_entry(&self, item: usize) -> Result<(usize, i64), String> {
@@ -593,94 +410,12 @@ impl Game {
             "No wallet limit off: the wallet limit is $20,000 again.".to_owned()
         })
     }
-    /// Each update while Set cash waits: after [`RECHECK`], the amount read again and the end. `false` when Set
-    /// cash is not waiting.
-    ///
-    /// # Safety
-    /// On the title's thread, from the deferred call.
-    pub(in super::super) unsafe fn keep_set_cash(&self, frame: u64) -> bool {
-        let mut slot = RECHECKING.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(r) = slot.as_ref() else { return false };
-        if r.at.elapsed() < RECHECK {
-            return true;
-        }
-        // SAFETY: forwarded; the same owner if the inventory getter still gives it.
-        let same = unsafe { self.inventory() } == r.owner;
-        let (line, warn) = if !same {
-            (
-                "re-check skipped: the player's inventory changed".to_owned(),
-                true,
-            )
-        } else {
-            // SAFETY: as above.
-            match unsafe { self.cash_item(r.owner) } {
-                Err(why) => (format!("re-check failed: {why}"), true),
-                Ok((_, now)) if now.item == r.wrote && now.agree() => (
-                    format!(
-                        "${} kept {} s later ({}); spend some to see if purchases take it",
-                        r.wrote,
-                        RECHECK.as_secs(),
-                        now.describe()
-                    ),
-                    false,
-                ),
-                Ok((_, now)) => (
-                    format!(
-                        "NOT kept: wrote ${} (was ${}), {} s later {}{}",
-                        r.wrote,
-                        r.before,
-                        RECHECK.as_secs(),
-                        now.describe(),
-                        if now.item <= CASH_CAP {
-                            "; the game seems to put it back"
-                        } else {
-                            ""
-                        }
-                    ),
-                    true,
-                ),
-            }
-        };
-        log(&format!("update {frame}: set cash (RISKY): {line}"));
-        knobs::notify(format!("Set cash: {line}"), warn);
-        *slot = None;
-        BUSY.store(false, Ordering::Relaxed);
-        true
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn set_cash_adds_up_to_two_million() {
-        assert_eq!(new_amount(20_000, 100_000), Some(120_000));
-        assert_eq!(new_amount(20_000, 10_000_000), Some(MAX_CASH));
-        assert_eq!(new_amount(1_990_000, 100_000), Some(MAX_CASH));
-        assert_eq!(new_amount(MAX_CASH, 10_000), None);
-        assert_eq!(new_amount(3_000_000, 10_000), None);
-        assert_eq!(new_amount(0, 0), None);
-    }
-
-    #[test]
-    fn readings_must_all_agree() {
-        let r = Readings {
-            item: 20_000,
-            balance: Some(20_000),
-            cash: Some(20_000),
-        };
-        assert!(r.agree());
-        assert!(
-            !Readings {
-                cash: Some(19_000),
-                ..r
-            }
-            .agree()
-        );
-        assert!(!Readings { balance: None, ..r }.agree());
-        assert!(r.describe().contains("cash getter +0xb7c9e0 $20000"));
-    }
 
     #[test]
     fn every_signature_must_match() {
@@ -757,5 +492,46 @@ mod tests {
         assert_eq!(limit_change(20_000, false), Ok(None));
         assert!(limit_change(50_000, true).is_err());
         assert!(limit_change(-1, false).is_err());
+    }
+}
+
+/// The four balances as one status line (`money: status ...`).
+pub fn status_line(cash: i64, stash: i64, bank: i64, total: i64) -> String {
+    format!("money: status: wallet (cash) ${cash}, stash ${stash}, bank ${bank}, total ${total}")
+}
+
+impl Game {
+    /// Player > Money > Wallet & bank status: reads the game's four balance getters (KillianG `wallet.cpp:18-31`,
+    /// the same ones the HUD update uses). Read-only, so it does not need `money = yes`; the getters must start
+    /// with KillianG's bytes (the set cash gate).
+    ///
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    pub(in super::super) unsafe fn money_status(&self) -> Result<String, String> {
+        match GATE.get() {
+            Some(Ok(())) => {}
+            Some(Err(why)) => return Err(format!("Wallet & bank status: not in this executable: {why}.")),
+            None => return Err("Wallet & bank status: not yet, the executable has not been checked.".into()),
+        }
+        let (cash, stash, bank, total) = (
+            self.getter(LOCAL_CASH),
+            self.getter(LOCAL_STASH),
+            self.getter(LOCAL_BANK),
+            self.getter(LOCAL_TOTAL),
+        );
+        let line = status_line(cash, stash, bank, total);
+        log(&line);
+        Ok(line)
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    #[test]
+    fn status_line_names_each_balance() {
+        assert_eq!(
+            super::status_line(1_000, 0, 250_000, 251_000),
+            "money: status: wallet (cash) $1000, stash $0, bank $250000, total $251000"
+        );
     }
 }

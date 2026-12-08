@@ -164,7 +164,7 @@ pub const ACTIONS: [Action; 9] = [
         name: "clear_wanted",
         default: Chord::shift(0x74),
         viper: "F7",
-        item: "player.clear_wanted",
+        item: "player.heat_clear",
         toggle: false,
     },
     Action {

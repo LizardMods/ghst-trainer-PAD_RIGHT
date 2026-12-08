@@ -71,7 +71,7 @@ impl Game {
     ///
     /// # Safety
     /// On the game's thread, from the deferred call.
-    unsafe fn waypoint(&self) -> Result<([f32; 2], &'static str), String> {
+    pub(super) unsafe fn waypoint(&self) -> Result<([f32; 2], &'static str), String> {
         let global = self.eng(Engine::WaypointMgr).ok();
         let manager = global.map(|g| {
             let at = mem::read_u64(g).unwrap_or(0) as usize;
@@ -231,7 +231,7 @@ impl Game {
     ///
     /// # Safety
     /// On the game's thread, from the deferred call; `ent` a live entity.
-    unsafe fn set_position(&self, ent: usize, at: [f32; 3], warp: bool) -> Result<(), String> {
+    pub(super) unsafe fn set_position(&self, ent: usize, at: [f32; 3], warp: bool) -> Result<(), String> {
         let slot = mem::read_u64(ent)
             .and_then(|vt| mem::read_u64(vt as usize + eng::VT_SET_POSITION))
             .ok_or("its position setter does not read")? as usize;
@@ -376,7 +376,7 @@ impl Game {
     }
 
     /// The vehicles of model `key` in the vehicle pool: address, place and whether it is in the world yet.
-    fn vehicles_of(&self, key: u64) -> Result<Vec<(usize, [f32; 3], bool)>, String> {
+    pub(super) fn vehicles_of(&self, key: u64) -> Result<Vec<(usize, [f32; 3], bool)>, String> {
         let pool = mem::read_u64(self.eng(Engine::VehiclePool)?).unwrap_or(0) as usize;
         if !plausible(pool) {
             return Err("the vehicle pool is not there".into());

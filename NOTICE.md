@@ -153,3 +153,9 @@ MIT notice (ViceHook, gta6master):
 > SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 > OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 > DEALINGS IN THE SOFTWARE.
+
+From v0.5.0, more of worldsmith's methods, re-implemented in GHST's own code:
+- **God mode fallback** (`crates/ghst-trainer/src/game_actions/god.rs`), after worldsmith's `set_god`
+  (`core/src/player.rs`): the ped's 19 damage multipliers set to 0 / 1.
+- **Clear wanted level and heat** (`crates/ghst-trainer/src/game_actions/heat.rs`), after worldsmith's `clear_all`
+  (`core/src/wanted.rs`): the same natives in the same order.

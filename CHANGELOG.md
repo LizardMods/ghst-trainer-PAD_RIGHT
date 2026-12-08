@@ -1,5 +1,45 @@
 # Changelog
 
+## v0.5.0 (not released)
+
+Trainer VI features GHST was missing, worldsmith by worldsmithh's methods re-implemented in GHST's own code (no
+worldsmith code copied; credited in NOTICE.md). All new or changed rows are green and orange: test them in game.
+
+- **God mode: damage-multiplier fallback.** God mode now also sets the player's 19 damage multipliers to 0 (back
+  to 1 when off) with the title's `Ped_SetDamageMultiplier` (VIper's `PED_SET_DAMAGE_MULTIPLIER`, +0x04BE3640,
+  found by VIper's bytes), as worldsmith's `set_god` does when `SET_ENTITY_INVINCIBLE` is not enough. Both paths are
+  logged; God mode only fails if both fail.
+- **Police: one new row**, **Clear wanted level and heat** (worldsmith's `clear_all`: the police incident, the
+  law's records on you and your vehicle, police reports). **Duplicate sweep:** the old **Clear wanted level** row
+  is removed and its hotkey Shift+F5 (ini `clear_wanted`, unchanged) now runs Clear wanted level and heat. The
+  **Wanted level** number (0-6) stays; the separate **+1 star** and **Max wanted** rows were dropped because the
+  number already reaches 0-6.
+- **Duplicate native constants:** `SET_ENTITY_HEADING` is now defined once (in `viper.rs`), and
+  `IS_SCREEN_FADED_OUT` and `IS_CUTSCENE_PLAYING` once (in `character_swap.rs`); preview and teleport vehicle use
+  those. Earlier, 7 other repeats were merged.
+- **Money: preset buttons.** Player > Money is now eight buttons, **+$10,000, +$20,000, +$30,000, +$40,000,
+  +$100,000, +$200,000, +$500,000, +$1,000,000**, each added at once through the game's inventory reward, and
+  **Wallet & bank status**. If the new total would pass the $20,000 wallet limit, the limit is lifted first with
+  the same safe write as v0.4.9's No wallet limit (only from $20,000 or the raised value). Removed from the page:
+  the Amount picker, Add money, Set cash past $20,000 (dropped as redundant: the presets now go past $20,000 by
+  themselves) and the No wallet limit toggle (its logic is internal now). `money:` log lines give the before
+  balance and each step.
+- **Money is on by default.** A missing `ghst-trainer.ini`, or an ini without the key, leaves Money on; only
+  `money = no` under `[risky]` shows the gate message. The repo ships `ghst-trainer.ini` with `money = yes`, but
+  the release zip is built by the workflow, which this token cannot change, so the zip still has only the example
+  ini (also set to `money = yes`).
+- **Teleport > Teleport vehicle to waypoint.** While you drive a land vehicle (not a boat, aircraft or train),
+  moves the vehicle with you inside to the nearest road node to the map waypoint
+  (`GET_CLOSEST_VEHICLE_NODE_WITH_HEADING`, corroborated, 7 slots), facing the road, on the ground, speed 0. Uses
+  the same waypoint read as Teleport to waypoint. If no road node is found it refuses (safer than dropping the car
+  on unknown ground). `tpveh:` log lines.
+- **Settings > Previews** (on by default). While a vehicle list row is highlighted, a frozen, non-collidable,
+  invincible copy of that vehicle floats 6 m in front of you and spins slowly (30 degrees a second). It waits
+  350 ms for the selection to settle, asks for the model first, and is removed when the selection changes, you
+  leave the list, close the menu, move more than 3 m, get in a vehicle, or a cutscene or fade starts. At most one
+  preview. Weapon rows get no preview (no weapon-object creator in the NativeDB, no object delete in GHST). The
+  5 probes of tasks/todo.md are logged as `preview: probe 1..5`. The Afterimage look is unchanged.
+
 ## v0.4.9
 
 From acedeeno: on the LARP (CNF) build through Americas Launcher, the mod menu did not show up.

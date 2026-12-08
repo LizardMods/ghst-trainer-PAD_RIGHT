@@ -19,15 +19,17 @@ Repository: <https://github.com/yrndeen/ghst-trainer> (formerly `yrndeen/leonida
    and F6's weapons.
 4. Start the game through VIctory as usual. VIctory's console should say `Mod ghst-trainer loaded (...)`.
 
-**Money** is off unless you add `money = yes` under `[risky]` in `ghst-trainer.ini` (beside the DLL). The
-example ini, `ghst-trainer.example.ini`, ships in the release zip: copy it as `ghst-trainer.ini` and change that line.
-Read "Known risks" first. The game lets the player carry at most **$20,000** in cash; GHST adds up to that
-limit and says so when you are already at it.
+**Money (ONLINE/RISKY)**, from v0.5.0, is a list of preset buttons: **+$10,000, +$20,000, +$30,000, +$40,000,
++$100,000, +$200,000, +$500,000, +$1,000,000**. Pressing one adds that amount right away through the game's own
+inventory reward. **Back up your save first.** If the new total would go over the game's $20,000 wallet limit, GHST
+first lifts the limit (to $2,147,483,647) with the same safe write as v0.4.9's No wallet limit, which only touches
+the entry when it holds $20,000 or the raised value. **Wallet & bank status** shows your cash, stash, bank and
+total (read-only). The Amount picker, Add money, Set cash past $20,000 and the No wallet limit toggle are gone
+from the page.
 
-**Set cash past $20,000 (RISKY)**, from v0.4.4, is a second row under Player > Money. **Back up your save first.**
-It writes the cash amount itself (KillianG's way) and adds the chosen Amount, up to $2,000,000. The game may put the
-amount back, refuse it in a purchase, or not save it: that has not been tried in game yet. GHST reads the cash again
-5 s after writing and says whether it was kept. Same `money = yes` switch; Jason or Lucia only.
+Money is **on by default** since v0.5.0: with no `ghst-trainer.ini`, or with no `money` key in it, it is on. Only
+`money = no` under `[risky]` turns it off (then the rows say so). `ghst-trainer.ini` in the repo has `money = yes`.
+Read "Known risks" first. Every step is in `ghst-trainer.log` (`money:` lines, with the balance before).
 
 ### Using GHST with Darner
 
@@ -141,7 +143,7 @@ the menu closed, are never hidden from the game, and can be changed or switched 
 |---|---|---|
 | **F5** | F5 | Spawn the vehicle set in `ghst-trainer.ini` (default `sanchez`) |
 | **F6** | F6 | Give the weapons set in `ghst-trainer.ini` (default: Duke 1922, Wortham W-14, Kozlov KZ-59, Fortune & Son Moreland 850, Wortham W-10) |
-| **Shift+F5** | F7 | Clear wanted level |
+| **Shift+F5** | F7 | Clear wanted level and heat |
 | **Shift+F6** | F8 | Never wanted (on/off) |
 | **Shift+F10** | F9 | God mode (on/off; the key is still `invincible` in the ini) |
 | **F10** | F10 | Spawn companion (a ped 3 m ahead, facing you; copies a nearby ped or you, or `companion` in the ini) |
@@ -156,7 +158,7 @@ Nine icon tabs (Pixel's Afterimage layout): **Player**, **Character**, **Weapons
 
 | Page | Rows |
 |---|---|
-| Player | Heal, God mode, Infinite ammo, Infinite stamina, Fast run, four proofs, No ragdoll, Wanted level (0-6), Clear wanted level, Never wanted; **Character** (any of 860 peds, type to filter; from v0.4.9: Switch Jason / Lucia, Play as nearest person, Yourself, then Jason, Lucia, Mandy, Vicki); Relationship status and Criminal status (1-4, or leave them to the story). v0.4.0: Invisible, Police ignore you, Everyone ignores you, Super jump, Noclip, Freeze in place, Breathe underwater, Refill vitals and armour, Explosive bullets, One-shot kills; **Attributes** (Lucia's and Jason's Health, Stamina, Melee, Focus ranks); **Money (ONLINE/RISKY)**, off unless the ini allows it (Amount, Add money, Set cash past $20,000, and from v0.4.9 **No wallet limit**, worldsmith by worldsmithh's way of lifting the $20,000 wallet limit) |
+| Player | Heal, God mode, Infinite ammo, Infinite stamina, Fast run, four proofs, No ragdoll, Wanted level (0-6), Clear wanted level and heat (from v0.5.0, replaces Clear wanted level), Never wanted; **Character** (any of 860 peds, type to filter; from v0.4.9: Switch Jason / Lucia, Play as nearest person, Yourself, then Jason, Lucia, Mandy, Vicki); Relationship status and Criminal status (1-4, or leave them to the story). v0.4.0: Invisible, Police ignore you, Everyone ignores you, Super jump, Noclip, Freeze in place, Breathe underwater, Refill vitals and armour, Explosive bullets, One-shot kills; **Attributes** (Lucia's and Jason's Health, Stamina, Melee, Focus ranks); **Money (ONLINE/RISKY)**, on unless `money = no` (from v0.5.0: preset buttons +$10,000 to +$1,000,000, which lift the $20,000 wallet limit first when needed, and Wallet & bank status) |
 | Vehicles | Current vehicle: Repair & clean, **Flip upright**, Boost, Invincible vehicle, Engine, More power, **More vehicle options** (v0.4.0: fix tyres, bulletproof tyres, auto-repair, invisible, seatbelt, doors open/shut/lock/unlock, **Clean spawned cars** (on by default: spawned cars come out not stolen, owned, unlocked, tracker part removed), **Remove tracker**, **Register vehicle** (readies the car for Paint & Spray), lights, windows, jump, instant stop, power 1-50x, top speed limit, dirt, get in the nearest, explode, **NOS** (hold Left Shift; strength 1-10), **JUGGERNAUT** (strength 1-10), **Customize**: nitrous; Max all, Wheels, colours, random/stock, tint, Neon front/sides/rear, Neon colour and Light colour are dimmed, see below); then land models (type to filter). Boats and Aircraft are their own tabs. |
 | Weapons | **Give as pickups** toggle (kept in `ghst-trainer.ini`), Give loadout (F6), v0.4.0's four cheat weapon sets (basic, gunslinger, heavy, stealth), then 57 weapons by group (type to filter) |
 | Teleport | Teleport to waypoint, save / load / forward 10 m; v0.4.0: forward 50 m, up / down 10 m, into the nearest vehicle, to / bring the other protagonist, two more save slots |
@@ -257,7 +259,7 @@ same states (wanted level, invincibility, vehicle states) every frame, so they f
 
 ## Known risks
 
-- **Money (ONLINE/RISKY)** is off unless `money = yes` is under `[risky]` in `ghst-trainer.ini`. It calls three
+- **Money (ONLINE/RISKY)** is on by default since v0.5.0; `money = no` under `[risky]` in `ghst-trainer.ini` turns it off. It calls three
   functions of the 1.0.2.1 executable at fixed offsets (gta6master's way: the inventory's own reward), adds at most
   $100,000 per batch, reads the balance back after each, and stops if it does not move within 5 s. The game caps
   carried cash at $20,000: GHST only adds what fits (asking for $10M with $15,000 carried adds $5,000), refuses at
@@ -274,16 +276,7 @@ same states (wanted level, invincibility, vehicle states) every frame, so they f
   GHST's checks are stricter than that, but they are still not a check of the functions' bytes, so a wrong call
   would crash the game. It changes your save. Every check, including the bytes at each address, is in the log
   (`money gate:` lines).
-- **Set cash past $20,000 (RISKY)** writes the cash item's amount in memory instead of asking the game
-  (KillianG/gta6-mod-sdk's way, MIT). Back up your save before using it. It is off unless `money = yes`, and dimmed
-  unless the Money gate above passes **and** all eleven functions it uses begin with KillianG's 12-byte signatures
-  for 1.0.2.1 (`set cash gate:` lines in the log). It works only as Jason or Lucia (a stand-in for story mode:
-  this build has no native that says whether the game is online). Before writing, three readings must agree: the
-  item's amount, the game's balance (+0xb1ef00) and the game's cash (+0xb7c9e0); otherwise nothing is written.
-  Reads of the game's objects cannot crash (they go through `ReadProcessMemory`), but the game's functions are
-  called directly, so a wrong function would still crash. Unknown in game: whether the game keeps more than
-  $20,000, takes it in purchases, saves it, or resets it. The HUD may show the new amount only after the next
-  purchase. The log shows the amount before, right after and 5 s later.
+- **Set cash past $20,000 (RISKY)** was removed from the Money page in v0.5.0, with its direct write of the cash item (the preset buttons go past $20,000 by lifting the wallet limit first).
 - Customize: this game's native table has no vehicle colour, mod, tint or wheel natives, so Max all, Wheels,
   Primary/Secondary colour, Random custom, Stock and Window tint are **dimmed** ("Not in this game"). Nitrous
   (gta6master's part hash and fill native) is a native of lower confidence; test it.

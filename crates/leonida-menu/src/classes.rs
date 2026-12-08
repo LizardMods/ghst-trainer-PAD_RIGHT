@@ -74,6 +74,18 @@ pub const AIRCRAFT: [&str; 23] = [
 /// Aircraft that float, which may be spawned over water: the Dodo seaplane and the Sea Sparrow.
 pub const FLOATS: [&str; 2] = ["dodo", "seasparrow"];
 
+/// Trains and their cars (the catalog's train models). They are spawned with the land vehicles, but Teleport
+/// vehicle to waypoint does not move them.
+pub const TRAINS: [&str; 7] = [
+    "train",
+    "traincar2",
+    "metrotrain2",
+    "freight",
+    "freightcar",
+    "freightgrain",
+    "freighttrailer",
+];
+
 /// What a model is, for where it may be spawned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
@@ -94,6 +106,11 @@ pub fn class_of(model: &str) -> Class {
     } else {
         Class::Land
     }
+}
+
+/// Whether `key` (a model's 64-bit key; the caller hashes the names of `list` the same way) is in `list`.
+pub fn key_in(list: &[&str], key_of: &dyn Fn(&str) -> u64, key: u64) -> bool {
+    list.iter().any(|m| key_of(m) == key)
 }
 
 #[cfg(test)]
