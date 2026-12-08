@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.5.2
+
+- **13 vehicle names corrected** (changed; green and orange). ScriptHook VI's name table gives some models another
+  vehicle's standout name, a standout's description or the wrong maker. Each is now the name in gta6master's
+  `data/vehicles.tsv` (joined by model key), which agrees with the GTA Wiki's "Vehicles in GTA VI" list:
+  phantom3 "Burnished Alvino" → "'81 JoBuilt Phantom Custom", slamvan "Glitterbomb APOC" → "'56 Vapid Slamvan",
+  cypher "Cypher (custom Pegassi Vitello)" → "Übermacht Cypher", shuttle "Shuttle (custom Progen Emerus)" → "Vapid
+  Shuttle", nepa "Nepa (custom '85 Dinka Blista)" → "Dingus Nepa", dubsta "Ambergris Torlan" → "Benefactor Dubsta",
+  guardiantx2 "Ambrosia" → "Vapid Guardian TX2", yosemite1500 "Interstate Ambulance" → "Declasse Yosemite 1500",
+  alvinov1 "Security (alvinov1)" → "Principe Alvino V1", ambulance2 "Ambulance 2" → "Interstate Ambulance",
+  dorado "HVY Dorado" → "Bravado Dorado", intruder "BF Intruder" → "Karin Intruder", willard "Willard" → "Willard
+  Transient". The list is still sorted by name, each model is listed once, and each stays under its game-class header
+  (phantom3 Trucks & industrial, slamvan Muscle).
+- **Picture pack as a separate release download.** The picture pack (`ghst-previews.zip`: 312 of 325 vehicles and 53
+  of 57 weapons, all JPG) is attached to the release as its own download, not in the trainer zip and not in git.
+  Settings > Previews and the README say to extract it into the mods folder, beside `ghst-trainer.dll`, so you get
+  `mods\ghst-previews\vehicles\...` and `mods\ghst-previews\weapons\...`.
+
 ## v0.5.1
 
 - **The in-world preview is gone.** v0.5.0's floating, spinning copy of the highlighted vehicle (spawned a few

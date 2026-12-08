@@ -7,6 +7,12 @@ not vehicles at all (animation dictionaries, clothing, damage models). Those row
 their model below, and names shared by several models get the model in brackets, so every row reads as a vehicle and
 spawns the model it names.
 
+v0.5.2: some of the table's texts are another vehicle's standout name ("Burnished Alvino" for phantom3, "Glitterbomb
+APOC" for slamvan, "Ambergris Torlan" for dubsta, "Interstate Ambulance" for yosemite1500), a description of a standout
+("... custom finish ..." for cypher, shuttle and nepa) or have the wrong maker ("HVY Dorado"). Those are replaced by
+the names in gta6master's `data/vehicles.tsv` (https://github.com/oakboat/gta6master, joined by the model key), which
+agree with the GTA Wiki's "Vehicles in GTA VI" list.
+
     python3 tools/vehicle_catalog.py path/to/vehicles.tsv > /tmp/vehicles.rs
 """
 
@@ -17,8 +23,8 @@ import sys
 NOT_VEHICLES = re.compile(r"[@]|^(char|core|head|tshirt)[a-z]*_|_(dmg|frag)$")
 # The table's name is a handle, a line or a description: the name used instead.
 NAMES = {
-    "alvinov1": "Security (alvinov1)",
-    "ambulance2": "Ambulance 2",
+    "alvinov1": "Principe Alvino V1",
+    "ambulance2": "Interstate Ambulance",
     "animus": "Animus",
     "benson": "Benson",
     "biff": "Biff",
@@ -29,25 +35,30 @@ NAMES = {
     "carbonrs": "Carbon RS",
     "coach": "Coach",
     "contender": "Contender",
-    "cypher": "Cypher (custom Pegassi Vitello)",
-    "dorado": "HVY Dorado",
+    "cypher": "Übermacht Cypher",
+    "dorado": "Bravado Dorado",
+    "dubsta": "Benefactor Dubsta",
+    "guardiantx2": "Vapid Guardian TX2",
     "flatdeck": "Flatdeck",
     "gauntlet4": "Gauntlet (gauntlet4)",
-    "intruder": "BF Intruder",
+    "intruder": "Karin Intruder",
     "jubilee": "Jubilee",
     "marshall": "Marshall",
-    "nepa": "Nepa (custom '85 Dinka Blista)",
+    "nepa": "Dingus Nepa",
     "nimbus": "Nimbus",
     "picador": "Picador",
+    "phantom3": "'81 JoBuilt Phantom Custom",
     "polmav": "Police Maverick",
     "reclaimerclassic": "Reclaimer Classic",
-    "shuttle": "Shuttle (custom Progen Emerus)",
+    "shuttle": "Vapid Shuttle",
     "sovereign107": "Sovereign 107",
+    "slamvan": "'56 Vapid Slamvan",
     "swamp": "Swamp",
     "tiptruck": "Tipper Truck",
     "torlan": "Torlan",
-    "willard": "Willard",
+    "willard": "Willard Transient",
     "windsor2": "Windsor",
+    "yosemite1500": "Declasse Yosemite 1500",
 }
 
 

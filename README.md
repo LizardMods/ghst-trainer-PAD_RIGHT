@@ -166,10 +166,14 @@ Ten icon tabs (Pixel's Afterimage layout): **Player**, **Character**, **Weapons*
 | Settings | Menu size, Menu side (top right by default), Panel opacity (90% default, 80-100%), Motion, **Allow mission script patches** (off by default), **Previews** (on by default: the picture box, see below), Star badges (the legend), Hotkeys, About |
 
 **Preview box (v0.5.1).** While a vehicle or weapon row is highlighted, a box under the menu shows its picture and
-name. Nothing is spawned in the game. GHST ships no pictures: put PNG or JPG files in a `ghst-previews` folder
-beside the DLL, `ghst-previews\vehicles\<model>.png` (the model name, for example `banshee.png`) and
-`ghst-previews\weapons\<name>.png` (the weapon's name in lower case with `-` for spaces and signs, for example
-`duke-1922.png`, `hawk-little-38.png`). A row with no file shows "No picture" and the file name it looked for.
+name. Nothing is spawned in the game. No pictures are in the repository or in the trainer zip. From v0.5.2 the
+picture pack, `ghst-previews.zip`, is an optional separate download on the
+[release page](https://github.com/ghstace/ghst-trainer/releases). Extract it into the mods folder, beside
+`ghst-trainer.dll`, so you get `mods\ghst-previews\vehicles\...` and `mods\ghst-previews\weapons\...` (not
+`mods\ghst-previews\ghst-previews\...`). The files are `ghst-previews\vehicles\<model>.jpg` (the model name, for
+example `banshee.jpg`) and `ghst-previews\weapons\<name>.jpg` (the weapon's name in lower case with `-` for spaces
+and signs, for example `duke-1922.jpg`, `hawk-little-38.jpg`). PNG, JPG and JPEG all load, tried in that order for
+each name. A row with no file shows "No picture" and the file name it looked for.
 Files over 8 MB or 4096 px are skipped. Settings > Previews turns the box off.
 
 **Stars.** A small star after a row's name, and on its tab (Settings > Stars shows the legend). Any can combine:

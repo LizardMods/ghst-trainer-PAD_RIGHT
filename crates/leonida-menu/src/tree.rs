@@ -219,6 +219,10 @@ fn vehicle_items<'a>(extra: impl Iterator<Item = &'a str>) -> Vec<Item> {
             // Moved to the Boats or Aircraft tab in v0.4.8: orange, needs testing in game.
             item = item.new_test();
         }
+        if RELABELED_IN_V0_5_2.contains(&model.as_str()) {
+            // Renamed in v0.5.2 (the name table's text belonged to another vehicle): green and orange.
+            item = item.new_ok().new_test();
+        }
         items.push(item);
         seen.push(model);
     };
@@ -247,6 +251,25 @@ const MOVED_IN_V0_4_8: [&str; 14] = [
     "rhode",
     "tao",
     "torlan",
+];
+
+/// The 13 models whose shown name was corrected in v0.5.2 (ScriptHook VI's name table had another vehicle's standout
+/// name, a description or a wrong maker for them; gta6master's catalog, joined by model key, has the right name),
+/// starred green and orange.
+const RELABELED_IN_V0_5_2: [&str; 13] = [
+    "alvinov1",
+    "ambulance2",
+    "cypher",
+    "dorado",
+    "dubsta",
+    "guardiantx2",
+    "intruder",
+    "nepa",
+    "phantom3",
+    "shuttle",
+    "slamvan",
+    "willard",
+    "yosemite1500",
 ];
 
 /// The spawn rows split by tab: the Vehicles tab's and the Motorbikes tab's, each under its group headers
@@ -806,7 +829,7 @@ pub fn pages() -> Vec<Page> {
             toggle(
                 "settings.previews",
                 "Previews",
-                "On by default. While a vehicle or weapon row is highlighted, a picture box under the menu shows it. Pictures are PNG or JPG files you add yourself in ghst-previews\\vehicles\\<model>.png and ghst-previews\\weapons\\<name>.png beside the DLL (none are shipped). Nothing is spawned in the game.",
+                "On by default. While a vehicle or weapon row is highlighted, a picture box under the menu shows it. Pictures are PNG or JPG files in ghst-previews\\vehicles\\<model> and ghst-previews\\weapons\\<name> beside the DLL. The picture pack is an optional separate download (ghst-previews.zip) on the release page: extract it into the mods folder so you get mods\\ghst-previews\\... Nothing is spawned in the game.",
             )
             .new_ok()
             .new_test(),
