@@ -131,7 +131,7 @@ impl Held {
     /// a letter. RB alone becomes TabNext on release, in [`Keys::release_rb`].
     pub fn of_pad(buttons: u16) -> Held {
         let mut held = Held::default();
-        if buttons & PAD_RB != 0 && buttons & PAD_LEFT != 0 {
+        if buttons & PAD_RB != 0 && buttons & PAD_RIGHT != 0 {
             return held.with(Input::Toggle);
         }
         for (bit, input) in [
@@ -233,18 +233,18 @@ impl Keys {
     /// (otherwise RB+Left would flip a tab after closing, or on the way to closing).
     pub fn release_rb(&mut self, buttons: u16) -> Option<Input> {
         let rb = buttons & PAD_RB != 0;
-        let left = buttons & PAD_LEFT != 0;
+        let right = buttons & PAD_RIGHT != 0;
         if rb {
             self.rb_down = true;
-            if left {
-                self.rb_saw_left = true;
+            if right {
+                self.rb_saw_right = true;
             }
             return None;
         }
         if self.rb_down {
             self.rb_down = false;
-            let saw = self.rb_saw_left;
-            self.rb_saw_left = false;
+            let saw = self.rb_saw_right;
+            self.rb_saw_right = false;
             if !saw {
                 return Some(Input::TabNext);
             }
