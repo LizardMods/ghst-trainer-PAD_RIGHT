@@ -181,7 +181,7 @@ pub struct Keys {
     since: [Option<(Instant, Instant)>; 10],
     last_toggle: Option<Instant>,
     rb_down: bool,
-    rb_saw_left: bool,
+    rb_saw_right: bool,
 }
 
 impl Keys {
