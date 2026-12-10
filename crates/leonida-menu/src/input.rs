@@ -356,7 +356,7 @@ mod tests {
         assert!(h.has(Input::Up) && h.has(Input::Select) && !h.has(Input::Down));
         assert!(Held::of_keys([VK_F4]).has(Input::Toggle));
         assert!(Held::of_keys([VK_NUMPAD0]).has(Input::Back));
-        let p = Held::of_pad(PAD_RB | PAD_LEFT);
+        let p = Held::of_pad(PAD_RB | PAD_RIGHT);
         assert!(p.has(Input::Toggle) && !p.has(Input::Left));
         let p = Held::of_pad(PAD_LEFT | PAD_A);
         assert!(p.has(Input::Left) && p.has(Input::Select));
@@ -376,7 +376,7 @@ mod tests {
         let mut k = Keys::default();
         assert!(k.release_rb(PAD_RB).is_none());
         assert_eq!(k.release_rb(0), Some(Input::TabNext));
-        assert!(k.release_rb(PAD_RB | PAD_LEFT).is_none());
+        assert!(k.release_rb(PAD_RB | PAD_RIGHT).is_none());
         assert!(k.release_rb(0).is_none(), "RB+Left was a close, not a tab");
     }
 
