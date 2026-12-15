@@ -127,7 +127,7 @@ impl Held {
         held
     }
 
-    /// The inputs of pad `buttons`: RB with Left opens and closes; the
+    /// The inputs of pad `buttons`: RB with Right opens and closes; the
     /// d-pad moves, A selects, B goes back, LB is the previous tab, Y jumps
     /// a letter. RB alone becomes TabNext on release, in [`Keys::release_rb`].
     pub fn of_pad(buttons: u16) -> Held {
@@ -230,8 +230,8 @@ impl Keys {
         out
     }
 
-    /// RB becomes the next tab on release, and only if Left was not pressed while RB was held
-    /// (otherwise RB+Left would flip a tab after closing, or on the way to closing).
+    /// RB becomes the next tab on release, and only if Right was not pressed while RB was held
+    /// (otherwise RB+Right would flip a tab after closing, or on the way to closing).
     pub fn release_rb(&mut self, buttons: u16) -> Option<Input> {
         let rb = buttons & PAD_RB != 0;
         let right = buttons & PAD_RIGHT != 0;
@@ -389,12 +389,12 @@ mod tests {
     }
 
     #[test]
-    fn rb_becomes_the_next_tab_on_release_unless_left_was_held() {
+    fn rb_becomes_the_next_tab_on_release_unless_right_was_held() {
         let mut k = Keys::default();
         assert!(k.release_rb(PAD_RB).is_none());
         assert_eq!(k.release_rb(0), Some(Input::TabNext));
         assert!(k.release_rb(PAD_RB | PAD_RIGHT).is_none());
-        assert!(k.release_rb(0).is_none(), "RB+Left was a close, not a tab");
+        assert!(k.release_rb(0).is_none(), "RB+Right was a close, not a tab");
     }
 
     #[test]
