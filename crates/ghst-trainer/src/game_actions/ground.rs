@@ -7,8 +7,10 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use leonida_menu::classes;
 use leonida_sites::engine::{self as eng, Engine};
 
+use super::nat::N;
 use super::{Game, read_u32};
 use crate::log::line as log;
 use crate::mem;
@@ -26,6 +28,8 @@ fn floats3(b: &[u8]) -> Option<[f32; 3]> {
 
 /// The teleport waiting for the ground, with what it moves; the spawn waiting for its vehicle.
 static LANDING: Mutex<Option<(Landing, usize)>> = Mutex::new(None);
+/// The handle of the vehicle carried beside the player while a teleport waits, when only its handle found it.
+static LANDING_VEHICLE: Mutex<Option<[u64; 2]>> = Mutex::new(None);
 static WATCH: Mutex<Option<SpawnWatch>> = Mutex::new(None);
 /// Whether either waits: the game's thread then runs our work every update.
 static BUSY: AtomicBool = AtomicBool::new(false);
@@ -41,8 +45,17 @@ fn landing() -> std::sync::MutexGuard<'static, Option<(Landing, usize)>> {
     LANDING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+fn landing_vehicle() -> std::sync::MutexGuard<'static, Option<[u64; 2]>> {
+    LANDING_VEHICLE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn watch() -> std::sync::MutexGuard<'static, Option<SpawnWatch>> {
     WATCH.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether a spawned vehicle is being waited for (the ghost preview waits too).
+pub(super) fn spawn_watching() -> bool {
+    WATCH.try_lock().map_or(true, |w| w.is_some())
 }
 
 fn refresh_busy() {
@@ -52,6 +65,76 @@ fn refresh_busy() {
 
 fn plausible(p: usize) -> bool {
     (0x1_0000..0x7FFF_FFFF_0000).contains(&p) && p & 7 == 0
+}
+
+/// How near the vehicle the game names must be to the player for it to be theirs (PR #18's sanity check).
+pub(super) const VEHICLE_NEAR: f32 = 30.0;
+
+/// The kinds teleport to the waypoint tells apart.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Ride {
+    Land,
+    Boat,
+    Aircraft,
+    Train,
+}
+
+/// The kind of a vehicle from its model key, by the menu's own vehicle lists (kk-nice's PR #18).
+pub(super) fn ride_of_key(key: u64) -> Ride {
+    let named = |list: &[&str]| classes::key_in(list, &super::model_key, key);
+    if named(&classes::BOATS) {
+        Ride::Boat
+    } else if named(&classes::AIRCRAFT) {
+        Ride::Aircraft
+    } else if named(&classes::TRAINS) {
+        Ride::Train
+    } else {
+        Ride::Land
+    }
+}
+
+/// What is known of the vehicle the player uses.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct VehicleSeen {
+    /// None: its model did not read.
+    pub ride: Option<Ride>,
+    /// The model key that was read (0 or None: it did not).
+    pub key: Option<u64>,
+    /// From the player, when both places read.
+    pub distance: Option<f32>,
+    /// Some(false) only when the game names another ped as the driver; None when the driver did not read.
+    pub driving: Option<bool>,
+    /// The game's driver of the vehicle and the player's ped, as the two slots of their references (for the log).
+    pub driver: Option<[u64; 2]>,
+    pub me: Option<[u64; 2]>,
+    /// The vehicle was found through the ped's vehicle info (the engine's own pointer), not only by its handle.
+    pub via_pointer: bool,
+}
+
+/// Whether teleport to the waypoint goes, and with what: None on foot, else the vehicle's kind.
+pub(super) fn waypoint_plan(seen: Option<VehicleSeen>) -> Result<Option<Ride>, String> {
+    let Some(s) = seen else { return Ok(None) };
+    // The 30 m check guards the handle-only lookup (GET_VEHICLE_PED_IS_USING can name a vehicle you left). The ped's
+    // own vehicle info already says you are in this one, so a place that does not read there must not refuse.
+    if !s.via_pointer && s.distance.is_none_or(|d| d > VEHICLE_NEAR) {
+        return Err(format!(
+            "the vehicle the game gave is not within {VEHICLE_NEAR:.0} m of you (or its place did not read: {:?})",
+            s.distance
+        ));
+    }
+    // Refused only when the game names someone else as the driver; an unreadable driver is not a passenger.
+    if s.driving == Some(false) {
+        return Err(format!(
+            "you're not the driver (the driver is {:x?}, you are {:x?}); only the driver takes the vehicle along",
+            s.driver, s.me
+        ));
+    }
+    match s.ride {
+        None => Err("your vehicle's model did not read".into()),
+        Some(Ride::Train) => Err("you're in a train, and trains stay on their tracks".into()),
+        Some(Ride::Aircraft) => Err("aircraft aren't taken to the waypoint; land and get out first".into()),
+        Some(ride) => Ok(Some(ride)),
+    }
 }
 
 impl Game {
@@ -265,8 +348,11 @@ impl Game {
         Ok(())
     }
 
-    /// Teleport to the map waypoint: the player's vehicle if they are in one (with whoever is in it), else the
-    /// player, high above the waypoint now and onto the ground once it has loaded ([`Self::keep_landing`]).
+    /// Teleport to the map waypoint: the player's vehicle if they drive one (with whoever is in it), else the
+    /// player, high above the waypoint now and onto the ground once it has loaded (keep_landing). A boat goes onto
+    /// the water at the waypoint. Refused for a passenger, an aircraft, a train, a vehicle whose model doesn't read,
+    /// and a vehicle the game names that isn't within 30 m of you. Adapted from kk-nice's PR #18: the vehicle found
+    /// by its handle when the pointer path doesn't read (Larp), so it comes along, and boats onto water.
     ///
     /// # Safety
     /// On the game's thread, from the deferred call.
@@ -277,14 +363,55 @@ impl Game {
         let terrain = unsafe { self.terrain(x, y) };
         let high = place::waiting_height(terrain);
         // SAFETY: as above.
-        let (target, vehicle) = match unsafe { self.my_vehicle_ptr() } {
-            Ok(v) => (v, true),
-            Err(_) => (self.ped().ok_or("there is no player")?, false),
+        let pointer = unsafe { self.my_vehicle_ptr() }.ok();
+        let handle = unsafe { self.vehicle_handle(pointer) };
+        let seen = unsafe { self.vehicle_seen(pointer, handle) };
+        log(&format!(
+            "teleport: waypoint ({x:.1}, {y:.1}) from {from}; vehicle pointer {pointer:x?}, handle {handle:x?}, seen {seen:?}"
+        ));
+        let ride = match waypoint_plan(seen) {
+            Ok(ride) => ride,
+            Err(why) => {
+                log(&format!("teleport: refused by a gate: {why}"));
+                return Err(format!("teleport: not done: {why}"));
+            }
         };
-        let what = if vehicle { "your vehicle" } else { "you" };
-        // SAFETY: as above; the player or the vehicle they are in, live this update.
-        unsafe { self.set_position(target, [x, y, high], true) }
-            .map_err(|why| format!("{what} could not be moved: {why}"))?;
+        log(&format!(
+            "teleport: plan {}",
+            ride.map_or("on foot: the player goes".to_owned(), |r| format!("{r:?}: the vehicle goes with you"))
+        ));
+        if ride == Some(Ride::Boat) {
+            // SAFETY: forwarded; the water right at the waypoint (only_here).
+            let Some([wx, wy, wz]) = unsafe { self.water_near([x, y, high], true) }? else {
+                return Err(format!(
+                    "teleport: not done: no open water at the waypoint ({x:.1}, {y:.1}); a boat is not put on land"
+                ));
+            };
+            let at = [wx, wy, wz + place::BOAT_ABOVE_WATER];
+            // SAFETY: as above; the boat the player drives, live this update.
+            unsafe { self.move_vehicle(pointer, handle, at, true) }
+                .map_err(|why| format!("teleport: your boat could not be moved: {why}"))?;
+            return Ok(format!(
+                "teleport: your boat onto the water at the waypoint ({wx:.1}, {wy:.1}, surface {wz:.1})"
+            ));
+        }
+        let (target, vehicle) = match (ride, pointer) {
+            (Some(_), Some(v)) => (v, true),
+            _ => (self.ped().ok_or("there is no player")?, false),
+        };
+        // The vehicle is always moved by its handle too (the native that works for every class).
+        let carried = handle.filter(|_| ride.is_some());
+        *landing_vehicle() = carried;
+        let what = if ride.is_some() { "your vehicle" } else { "you" };
+        if ride.is_some() {
+            // SAFETY: as above; the vehicle the player drives, live this update.
+            unsafe { self.move_vehicle(pointer, carried, [x, y, high], true) }
+                .map_err(|why| format!("teleport: {what} could not be moved: {why}"))?;
+        } else {
+            // SAFETY: as above; the player, live this update.
+            unsafe { self.set_position(target, [x, y, high], true) }
+                .map_err(|why| format!("{what} could not be moved: {why}"))?;
+        }
         *landing() = Some((
             Landing {
                 x,
@@ -302,6 +429,102 @@ impl Game {
         ))
     }
 
+    /// Moves the vehicle you are in, by every way known, and says which worked. The handle goes through the
+    /// SET_ENTITY_COORDS native, the way Forward 50 m and Up 10 m move your vehicle (those work); the engine's own
+    /// position setter is tried too when the pointer path found the vehicle, but is not needed: it refuses a vehicle
+    /// whose setter VIper does not know ("not one VIper knows"), which is the likeliest reason the pointer-only
+    /// vehicle teleport did nothing before v0.5.5 (from the code; no in-game log of it yet).
+    ///
+    /// # Safety
+    /// On the game's thread, from the deferred call.
+    pub(super) unsafe fn move_vehicle(
+        &self,
+        pointer: Option<usize>,
+        handle: Option<[u64; 2]>,
+        at: [f32; 3],
+        warp: bool,
+    ) -> Result<String, String> {
+        // SAFETY: forwarded from this function's contract.
+        let native = handle.map(|h| unsafe { self.put(h, at) });
+        // SAFETY: as above.
+        let setter = pointer.map(|v| unsafe { self.set_position(v, at, warp) });
+        let say = |r: &Option<Result<(), String>>| match r {
+            None => "not tried (no reference)".to_owned(),
+            Some(Ok(())) => "ok".to_owned(),
+            Some(Err(why)) => format!("refused: {why}"),
+        };
+        let line = format!(
+            "move to ({:.1}, {:.1}, {:.1}): by the SET_ENTITY_COORDS native {}; by the engine's setter {}",
+            at[0],
+            at[1],
+            at[2],
+            say(&native),
+            say(&setter)
+        );
+        log(&format!("teleport: {line}"));
+        if matches!(native, Some(Ok(()))) || matches!(setter, Some(Ok(()))) {
+            Ok(line)
+        } else {
+            Err(line)
+        }
+    }
+
+    /// The handle of the vehicle the player uses: the pointer's reference when the pointer path reads, else
+    /// GET_VEHICLE_PED_IS_USING (kk-nice's PR #18: the ped's vehicle info doesn't read under Larp).
+    ///
+    /// # Safety
+    /// On the game's thread, from the deferred call.
+    unsafe fn vehicle_handle(&self, pointer: Option<usize>) -> Option<[u64; 2]> {
+        if let Some(h) = pointer.and_then(|v| self.script_ref(v).ok()) {
+            return Some(h);
+        }
+        // SAFETY: forwarded.
+        unsafe { self.ped_h().ok().and_then(|me| self.vehicle_h(me)) }
+    }
+
+    /// What is known of the vehicle the player uses: its kind, how far it is and whether they drive it.
+    ///
+    /// # Safety
+    /// On the game's thread, from the deferred call.
+    unsafe fn vehicle_seen(&self, pointer: Option<usize>, handle: Option<[u64; 2]>) -> Option<VehicleSeen> {
+        if pointer.is_none() && handle.is_none() {
+            return None;
+        }
+        let key = match pointer {
+            Some(v) => mem::read_u64(v + eng::ENTITY_ARCHETYPE)
+                .filter(|a| *a != 0)
+                .and_then(|a| mem::read_u64(a as usize + eng::ARCHETYPE_MODEL_HASH)),
+            // SAFETY: forwarded; GET_ENTITY_MODEL (entity) -> model.
+            None => handle.and_then(|h| unsafe { self.call(N::GET_ENTITY_MODEL, &[h[0], h[1]]) }.ok().map(|r| r[0])),
+        }
+        .filter(|key| *key != 0);
+        let ride = key.map(ride_of_key);
+        // SAFETY: forwarded.
+        let me = unsafe { self.ped_h() }.ok();
+        let distance = match (handle, me) {
+            (Some(h), Some(me)) => unsafe {
+                match (self.coords_of(h), self.coords_of(me)) {
+                    (Ok(a), Ok(b)) => Some((a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2])),
+                    _ => None,
+                }
+            },
+            _ => None,
+        };
+        let driver = match handle {
+            // SAFETY: forwarded; GET_DRIVER_OF_VEHICLE (vehicle) -> ped.
+            Some(h) => unsafe { self.call(N::GET_DRIVER_OF_VEHICLE, &[h[0], h[1]]) }
+                .ok()
+                .map(|r| [r[0], r[1]]),
+            None => None,
+        };
+        // The first slot names the entity; the second can differ between natives, so only it decides.
+        let driving = match (driver, me) {
+            (Some(d), Some(me)) if d != [0, 0] => Some(d[0] == me[0]),
+            _ => None,
+        };
+        Some(VehicleSeen { ride, key, distance, driving, driver, me, via_pointer: pointer.is_some() })
+    }
+
     /// A waiting teleport's step this update.
     ///
     /// # Safety
@@ -310,6 +533,7 @@ impl Game {
         let Some((l, target)) = *landing() else {
             return;
         };
+        let carried = *landing_vehicle();
         // SAFETY: forwarded from this function's contract.
         let now = if l.vehicle {
             unsafe { self.my_vehicle_ptr() }.ok()
@@ -322,6 +546,7 @@ impl Game {
                 if l.vehicle { "vehicle" } else { "player" }
             ));
             *landing() = None;
+            *landing_vehicle() = None;
             refresh_busy();
             return;
         }
@@ -334,11 +559,19 @@ impl Game {
             ) {
                 Land::Hold => {
                     let _ = self.set_position(target, [l.x, l.y, l.high], true);
+                    if let Some(h) = carried {
+                        let _ = self.put(h, [l.x, l.y, l.high]);
+                    }
                     return;
                 }
                 Land::At(z) => {
                     let set = self.set_position(target, [l.x, l.y, z], true);
-                    if l.vehicle && set.is_ok() {
+                    if let Some(h) = carried
+                        && let Err(why) = self.put(h, [l.x, l.y, z])
+                    {
+                        log(&format!("update {frame}: teleport: the vehicle (by its handle) not set down: {why}"));
+                    }
+                    if l.vehicle {
                         let _ = self.place_on_ground(target);
                     }
                     log(&format!(
@@ -357,6 +590,9 @@ impl Game {
                             [l.x, l.y, h + place::PED_ABOVE_GROUND],
                             true,
                         );
+                        if let Some(v) = carried {
+                            let _ = self.put(v, [l.x, l.y, h + place::PED_ABOVE_GROUND]);
+                        }
                         log(&format!(
                             "update {frame}: teleport: the collision under the waypoint did not load in {} updates; set on the terrain height map at {:.1}",
                             place::LAND_WAIT,
@@ -372,6 +608,7 @@ impl Game {
             }
         }
         *landing() = None;
+        *landing_vehicle() = None;
         refresh_busy();
     }
 
@@ -470,6 +707,10 @@ impl Game {
         };
         *watch() = None;
         refresh_busy();
+        // v0.5.6: a vehicle GHST spawned is never swept as traffic.
+        if let Some(id) = read_u32(veh + eng::ENTITY_ID) {
+            super::population::mark_ours(veh, id);
+        }
         let first = self.position_of(veh);
         if let Some([x, y, h]) = w.water {
             let on = [x, y, h + place::BOAT_ABOVE_WATER];
@@ -486,7 +727,7 @@ impl Game {
                 }
             ));
             // SAFETY: forwarded; on the game's thread.
-            unsafe { self.clean_spawned(self.position_of(veh), frame) };
+            unsafe { self.finish_spawned(w.key, self.position_of(veh), frame) };
             return;
         }
         // SAFETY: forwarded; `veh` is a live vehicle the pool holds this update.
@@ -521,7 +762,78 @@ impl Game {
                 }
             }
             log(&line);
-            self.clean_spawned(self.position_of(veh), frame);
+            self.finish_spawned(w.key, self.position_of(veh), frame);
         }
+    }
+}
+
+#[cfg(test)]
+mod waypoint_tests {
+    use super::*;
+
+    fn seen(ride: Option<Ride>, distance: Option<f32>, driving: Option<bool>) -> Option<VehicleSeen> {
+        Some(VehicleSeen {
+            ride,
+            key: ride.map(|_| 1),
+            distance,
+            driving,
+            driver: None,
+            me: None,
+            via_pointer: false,
+        })
+    }
+
+    fn by_pointer(mut s: Option<VehicleSeen>) -> Option<VehicleSeen> {
+        if let Some(s) = s.as_mut() {
+            s.via_pointer = true;
+        }
+        s
+    }
+
+    #[test]
+    fn a_boat_an_aircraft_a_train_and_a_car_are_told_apart_by_the_model_key() {
+        let key = super::super::model_key;
+        assert_eq!(ride_of_key(key("dinghy")), Ride::Boat);
+        assert_eq!(ride_of_key(key("shamal")), Ride::Aircraft);
+        assert_eq!(ride_of_key(key("freight")), Ride::Train);
+        assert_eq!(ride_of_key(key("sanchez")), Ride::Land);
+    }
+
+    #[test]
+    fn on_foot_goes_and_the_driver_of_a_car_or_boat_near_goes_with_it() {
+        assert_eq!(waypoint_plan(None), Ok(None));
+        assert_eq!(waypoint_plan(seen(Some(Ride::Land), Some(1.0), Some(true))), Ok(Some(Ride::Land)));
+        assert_eq!(waypoint_plan(seen(Some(Ride::Boat), Some(29.0), Some(true))), Ok(Some(Ride::Boat)));
+    }
+
+    #[test]
+    fn far_passenger_aircraft_train_and_unread_model_are_refused() {
+        // By handle only, the 30 m check must pass: far, or a place that did not read, refuses.
+        assert!(waypoint_plan(seen(Some(Ride::Land), Some(31.0), Some(true))).is_err());
+        assert!(waypoint_plan(seen(Some(Ride::Land), None, Some(true))).is_err());
+        // Another ped is the driver: refused, and the driver and you are in the message.
+        assert!(waypoint_plan(seen(Some(Ride::Land), Some(1.0), Some(false))).unwrap_err().contains("not the driver"));
+        assert!(waypoint_plan(seen(Some(Ride::Aircraft), Some(1.0), Some(true))).is_err());
+        assert!(waypoint_plan(seen(Some(Ride::Train), Some(1.0), Some(true))).is_err());
+        assert!(waypoint_plan(seen(None, Some(1.0), Some(true))).unwrap_err().contains("model"));
+    }
+
+    #[test]
+    fn an_unread_driver_or_place_does_not_refuse_the_vehicle_the_ped_info_names() {
+        // The driver did not read: not a passenger, so it goes.
+        assert_eq!(waypoint_plan(seen(Some(Ride::Land), Some(1.0), None)), Ok(Some(Ride::Land)));
+        // Found by the ped's own vehicle info: a place that did not read, or a far one, does not refuse.
+        assert_eq!(
+            waypoint_plan(by_pointer(seen(Some(Ride::Land), None, None))),
+            Ok(Some(Ride::Land))
+        );
+        assert_eq!(
+            waypoint_plan(by_pointer(seen(Some(Ride::Land), Some(80.0), Some(true)))),
+            Ok(Some(Ride::Land))
+        );
+        // Still refused by the pointer path: another driver, an aircraft, a model that did not read.
+        assert!(waypoint_plan(by_pointer(seen(Some(Ride::Land), Some(1.0), Some(false)))).is_err());
+        assert!(waypoint_plan(by_pointer(seen(Some(Ride::Aircraft), Some(1.0), Some(true)))).is_err());
+        assert!(waypoint_plan(by_pointer(seen(None, Some(1.0), Some(true)))).is_err());
     }
 }

@@ -1,23 +1,21 @@
-//! `ghst-trainer.ini` beside the DLL: the hotkeys ([`crate::hotkeys`]) and what VIper's F5 and F6 actions use
-//! (VIper's `[mod]` settings `vehicle`, `weapons` and `ammo`). Every line is optional; what does not read is
-//! left at its default and said in the log.
+//! `ghst-trainer.ini` beside the DLL: the menu's saved settings and what Give loadout uses (VIper's `[mod]` settings
+//! `weapons` and `ammo`). Every line is optional; what does not read is left at its default and said in the log.
+//!
+//! v0.5.3 (acedeeno): the action hotkeys are gone (Vodka uses F5-F10 itself). An old file's `[keys]` lines and its
+//! `[trainer] vehicle` (F5's vehicle) are skipped quietly: [`Config::old_hotkeys`] is set and the DLL logs one line.
 //!
 //! ```ini
-//! [keys]
-//! spawn_vehicle = F5
-//! look = off
 //! [trainer]
-//! vehicle = sanchez
 //! weapons = Duke 1922, 0x77080F3E
 //! ammo = 250
+//! spawn_mode = front
 //! ```
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::catalog::{VEHICLES, WEAPONS};
-use crate::hotkeys::Bindings;
+use crate::catalog::WEAPONS;
 
 /// The file's name, beside the DLL.
 pub const FILE_NAME: &str = "ghst-trainer.ini";
@@ -25,7 +23,7 @@ pub const FILE_NAME: &str = "ghst-trainer.ini";
 /// VIper's default ammo with a weapon.
 pub const DEFAULT_AMMO: u32 = 250;
 
-/// F6's weapons when none are set (VIper has no default; these are its example's two and three more): Duke 1922,
+/// Give loadout's weapons when none are set (VIper has no default; these are its example's two and three more): Duke 1922,
 /// Wortham W-14, Kozlov KZ-59, Fortune & Son Moreland 850, Wortham W-10.
 pub const DEFAULT_LOADOUT: [u32; 5] = [
     0x6370_1876,
@@ -35,33 +33,40 @@ pub const DEFAULT_LOADOUT: [u32; 5] = [
     0x241C_85A2,
 ];
 
-/// F5's vehicle when none is set: one seen to spawn in the title (Mandy, run d179).
-pub const DEFAULT_VEHICLE: &str = "sanchez";
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
-    pub keys: Bindings,
-    /// A model name.
-    pub vehicle: String,
+    /// The file still had v0.5.2's `[keys]` hotkey lines or F5's `vehicle`: skipped, logged once.
+    pub old_hotkeys: bool,
     /// Item hashes, given in this order.
     pub weapons: Vec<u32>,
     pub ammo: u32,
     /// Weapons are dropped as pickups instead of put in the inventory.
     pub weapon_pickups: bool,
+    /// Vehicles tab > Spawn mode (v0.5.3): put the player in the driver's seat of a spawned vehicle, engine on.
+    pub spawn_inside: bool,
+    /// Settings > Ghost preview (v0.5.3, on by default): a see-through copy of the highlighted vehicle row.
+    pub ghost_preview: bool,
     pub menu_side: u8,
     pub panel_opacity: f32,
     pub motion: u8,
     /// Off by default: Skip mission / Skip checkpoint patch story scripts and can clash with other mods.
     pub mission_patches: bool,
-    /// Optional 64-bit model hash for F10 companion (0: copy a nearby ped, or the player).
+    /// Optional 64-bit model hash for World > Spawn companion (0: copy a nearby ped, or the player).
     pub companion: u64,
-    /// Optional 64-bit model hash for F11 prop (0: copy a nearby prop).
+    /// Optional 64-bit model hash for World > Spawn prop (0: copy a nearby prop).
     pub prop: u64,
     /// The key held for NOS (a virtual-key code; Left Shift by default).
     pub nos_key: u8,
     /// `[risky] money`: Player > Money may call the game's inventory reward (ONLINE/RISKY). On by default since
     /// v0.5.0 (a missing ini or a missing key); only `money = no` turns it off.
     pub money: bool,
+    /// Vehicles > More vehicle options > Auto repair (v0.5.5): on every start; a missing key means on, only
+    /// `auto_repair = no` keeps it off.
+    pub auto_repair: bool,
+    /// v0.5.5 (acedeeno): the file has a key a menu row used to save (spawn_mode, ghost_preview, menu_side,
+    /// panel_opacity, motion, mission_patches, weapon_pickups). It is not read: every row starts at its built-in
+    /// default. The DLL logs one line about it.
+    pub ignored_menu_keys: bool,
 }
 
 /// NOS's key when none is set: Left Shift.
@@ -70,11 +75,12 @@ pub const DEFAULT_NOS_KEY: u8 = 0xA0;
 impl Default for Config {
     fn default() -> Config {
         Config {
-            keys: Bindings::default(),
-            vehicle: DEFAULT_VEHICLE.into(),
+            old_hotkeys: false,
             weapons: DEFAULT_LOADOUT.to_vec(),
             ammo: DEFAULT_AMMO,
             weapon_pickups: false,
+            spawn_inside: false,
+            ghost_preview: true,
             menu_side: 0,
             panel_opacity: 0.90,
             motion: 0,
@@ -83,6 +89,8 @@ impl Default for Config {
             prop: 0,
             nos_key: DEFAULT_NOS_KEY,
             money: true,
+            auto_repair: true,
+            ignored_menu_keys: false,
         }
     }
 }
@@ -97,20 +105,6 @@ fn weapon(text: &str) -> Option<u32> {
         .iter()
         .find(|w| w.name.eq_ignore_ascii_case(t))
         .map(|w| w.hash)
-}
-
-/// A vehicle by its model name, or by the name the game shows (any case): its model name.
-fn vehicle(text: &str) -> Option<String> {
-    let t = text.trim();
-    if let Some((_, model)) = VEHICLES
-        .iter()
-        .find(|(shown, model)| shown.eq_ignore_ascii_case(t) || model.eq_ignore_ascii_case(t))
-    {
-        return Some((*model).to_owned());
-    }
-    // A model the built-in list does not have: a plain model name is still tried.
-    (!t.is_empty() && t.len() <= 64 && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
-        .then(|| t.to_ascii_lowercase())
 }
 
 /// The settings in `text`, and a note for each line that was not used.
@@ -134,15 +128,8 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
         };
         let (key, value) = (key.trim().to_ascii_lowercase(), value.trim());
         match (section.as_str(), key.as_str()) {
-            ("keys", name) => {
-                if let Err(why) = config.keys.set(name, value) {
-                    notes.push(format!("{at}: {why}"));
-                }
-            }
-            ("trainer", "vehicle") => match vehicle(value) {
-                Some(model) => config.vehicle = model,
-                None => notes.push(format!("{at}: {value:?} is not a vehicle")),
-            },
+            // v0.5.2's hotkeys and F5's vehicle: removed in v0.5.3, skipped without a note.
+            ("keys", _) | ("trainer", "vehicle") => config.old_hotkeys = true,
             ("trainer", "weapons") => {
                 let mut list = Vec::new();
                 for part in value.split(',').filter(|p| !p.trim().is_empty()) {
@@ -159,31 +146,13 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 Ok(ammo) => config.ammo = ammo.min(9999),
                 Err(_) => notes.push(format!("{at}: ammo {value:?} is not a number")),
             },
-            ("trainer", "weapon_pickups") => match parse_bool(value) {
-                Some(on) => config.weapon_pickups = on,
-                None => notes.push(format!("{at}: weapon_pickups {value:?} is not on or off")),
-            },
-            ("trainer", "menu_side") => match value.to_ascii_lowercase().as_str() {
-                "right" => config.menu_side = 0,
-                "left" => config.menu_side = 1,
-                _ => notes.push(format!("{at}: menu_side {value:?} is not right or left")),
-            },
-            ("trainer", "panel_opacity") => match value.trim_end_matches('%').parse::<f32>() {
-                Ok(v) if (80.0..=100.0).contains(&v) => config.panel_opacity = v / 100.0,
-                _ => notes.push(format!("{at}: panel_opacity {value:?} is not 80-100")),
-            },
-            ("trainer", "motion") => match value.to_ascii_lowercase().as_str() {
-                "full" => config.motion = 0,
-                "reduced" => config.motion = 1,
-                "off" => config.motion = 2,
-                _ => notes.push(format!(
-                    "{at}: motion {value:?} is not full, reduced or off"
-                )),
-            },
-            ("trainer", "mission_patches") => match parse_bool(value) {
-                Some(on) => config.mission_patches = on,
-                None => notes.push(format!("{at}: mission_patches {value:?} is not on or off")),
-            },
+            ("trainer", "weapon_pickups") => config.ignored_menu_keys = true,
+            ("trainer", "spawn_mode") => config.ignored_menu_keys = true,
+            ("trainer", "ghost_preview") => config.ignored_menu_keys = true,
+            ("trainer", "menu_side") => config.ignored_menu_keys = true,
+            ("trainer", "panel_opacity") => config.ignored_menu_keys = true,
+            ("trainer", "motion") => config.ignored_menu_keys = true,
+            ("trainer", "mission_patches") => config.ignored_menu_keys = true,
             ("trainer", "nos_key") => match value.to_ascii_lowercase().as_str() {
                 "shift" | "lshift" | "left shift" => config.nos_key = DEFAULT_NOS_KEY,
                 "ctrl" | "lctrl" | "left ctrl" => config.nos_key = 0xA2,
@@ -195,6 +164,10 @@ pub fn parse(text: &str) -> (Config, Vec<String>) {
                 _ => notes.push(format!(
                     "{at}: nos_key {value:?} is not shift, ctrl, alt, caps or a letter"
                 )),
+            },
+            ("trainer", "auto_repair") => match parse_bool(value) {
+                Some(on) => config.auto_repair = on,
+                None => notes.push(format!("{at}: auto_repair {value:?} is not on or off")),
             },
             ("risky", "money") => match parse_bool(value) {
                 Some(on) => config.money = on,
@@ -242,6 +215,8 @@ fn parse_model_hash(value: &str) -> Option<u64> {
 static INI_PATH: OnceLock<PathBuf> = OnceLock::new();
 static WEAPON_PICKUPS: AtomicBool = AtomicBool::new(false);
 static MISSION_PATCHES: AtomicBool = AtomicBool::new(false);
+static SPAWN_INSIDE: AtomicBool = AtomicBool::new(false);
+static GHOST_PREVIEW: AtomicBool = AtomicBool::new(true);
 
 /// Remembers the ini path and the loaded pickup toggle (called once when the DLL starts).
 pub fn apply(config: &Config, path: PathBuf) {
@@ -251,6 +226,33 @@ pub fn apply(config: &Config, path: PathBuf) {
     crate::knobs::MENU_OPACITY.set(config.panel_opacity);
     crate::knobs::MENU_MOTION.store(config.motion, Ordering::Relaxed);
     MISSION_PATCHES.store(config.mission_patches, Ordering::Relaxed);
+    SPAWN_INSIDE.store(config.spawn_inside, Ordering::Relaxed);
+    GHOST_PREVIEW.store(config.ghost_preview, Ordering::Relaxed);
+}
+
+/// Vehicles tab > Spawn mode: whether a spawned vehicle is entered (driver's seat, engine on).
+pub fn spawn_inside() -> bool {
+    SPAWN_INSIDE.load(Ordering::Relaxed)
+}
+
+/// Settings > Ghost preview: whether the highlighted vehicle row gets a see-through copy in front of the player.
+pub fn ghost_preview() -> bool {
+    GHOST_PREVIEW.load(Ordering::Relaxed)
+}
+
+/// Sets Spawn mode for this session only (v0.5.5: only Auto repair is saved to the ini).
+pub fn set_spawn_inside(inside: bool) {
+    SPAWN_INSIDE.store(inside, Ordering::Relaxed);
+}
+
+/// Sets Ghost preview for this session only (v0.5.5: only Auto repair is saved to the ini).
+pub fn set_ghost_preview(on: bool) {
+    GHOST_PREVIEW.store(on, Ordering::Relaxed);
+}
+
+/// Sets Auto repair and writes `auto_repair = yes|no` into `ghst-trainer.ini`.
+pub fn set_auto_repair(on: bool) -> Result<(), String> {
+    write_setting("auto_repair", if on { "yes" } else { "no" })
 }
 
 pub fn weapon_pickups() -> bool {
@@ -261,36 +263,18 @@ pub fn mission_patches() -> bool {
     MISSION_PATCHES.load(Ordering::Relaxed)
 }
 
-/// Sets the mission-script-patch opt-in and writes it into `ghst-trainer.ini`.
-pub fn set_mission_patches(on: bool) -> Result<(), String> {
+/// Sets the mission-script-patch opt-in for this session only (v0.5.5: only Auto repair is saved to the ini).
+pub fn set_mission_patches(on: bool) {
     MISSION_PATCHES.store(on, Ordering::Relaxed);
-    let path = INI_PATH
-        .get()
-        .ok_or("ghst-trainer.ini's path is not known yet")?;
-    write_key(
-        path,
-        "trainer",
-        "mission_patches",
-        if on { "yes" } else { "no" },
-    )
 }
 
-/// Sets the pickup toggle in memory and writes `weapon_pickups` into `ghst-trainer.ini` (creating or updating that line only).
-pub fn set_weapon_pickups(on: bool) -> Result<(), String> {
+/// Sets the pickup toggle for this session only (v0.5.5: only Auto repair is saved to the ini).
+pub fn set_weapon_pickups(on: bool) {
     WEAPON_PICKUPS.store(on, Ordering::Relaxed);
-    let path = INI_PATH
-        .get()
-        .ok_or("ghst-trainer.ini's path is not known yet")?;
-    write_key(
-        path,
-        "trainer",
-        "weapon_pickups",
-        if on { "yes" } else { "no" },
-    )
 }
 
 /// Writes a `[trainer]` key beside the DLL (no-op until [`apply`] has the path).
-pub fn write_setting(key: &str, value: &str) -> Result<(), String> {
+pub(crate) fn write_setting(key: &str, value: &str) -> Result<(), String> {
     let path = INI_PATH
         .get()
         .ok_or("ghst-trainer.ini's path is not known yet")?;
@@ -354,7 +338,6 @@ fn write_key(path: &Path, section: &str, key: &str, value: &str) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hotkeys::Chord;
 
     #[test]
     fn no_file_means_vipers_defaults() {
@@ -367,61 +350,109 @@ mod tests {
                 "{hash:#x} is a listed weapon"
             );
         }
-        assert!(VEHICLES.iter().any(|(_, m)| *m == DEFAULT_VEHICLE));
     }
 
     #[test]
     fn the_example_file_reads_as_the_defaults() {
         let (c, notes) = parse(include_str!("../../../ghst-trainer.example.ini"));
         assert!(notes.is_empty(), "{notes:?}");
-        assert_eq!(c, Config::default());
+        assert_eq!(
+            c,
+            Config {
+                ignored_menu_keys: true,
+                ..Config::default()
+            },
+            "the example's saved menu-row keys are ignored, everything else is the default"
+        );
     }
 
     #[test]
-    fn a_file_sets_keys_and_the_f5_f6_settings() {
+    fn a_file_sets_the_loadout_and_old_hotkey_lines_are_skipped_quietly() {
         let text = "[keys]\nspawn_vehicle = Shift+F11 # mine\nlook = off\nclear_wanted = F8\n\n[trainer]\nvehicle = Airgator Airboat 09\n\
                     weapons = duke 1922, 0x77080F3E, Laser Gun\nammo = 99999\nfoo = 1\n[other]\nx = y\nnonsense\n";
         let (c, notes) = parse(text);
-        assert_eq!(c.keys.0[0], Some(Chord::shift(0x7A)));
-        assert_eq!(c.keys.0[8], None);
-        assert_eq!(
-            c.keys.0[2],
-            Some(Chord::shift(0x74)),
-            "F8 is VIctory's: kept"
+        assert!(
+            c.old_hotkeys,
+            "v0.5.2's [keys] and vehicle lines are noticed"
         );
-        assert_eq!(c.vehicle, "airgator");
         assert_eq!(c.weapons, [0x6370_1876, 0x7708_0F3E]);
         assert_eq!(c.ammo, 9999);
-        assert_eq!(notes.len(), 5, "{notes:?}");
-        assert!(notes[0].contains("line 4") && notes[0].contains("VIctory"));
-        assert!(notes[1].contains("Laser Gun"));
+        // Laser Gun, foo, [other] x and the line without "=": none of the old hotkey lines is a note.
+        assert_eq!(notes.len(), 4, "{notes:?}");
+        assert!(notes.iter().all(|n| !n.contains("line 2")
+            && !n.contains("line 3")
+            && !n.contains("line 4")
+            && !n.contains("line 7")));
+        assert!(notes[0].contains("Laser Gun"));
         assert!(!c.weapon_pickups);
+        let (c, notes) = parse("[trainer]\nammo = 10\n");
+        assert!(!c.old_hotkeys && notes.is_empty());
     }
 
     #[test]
-    fn nos_key_and_risky_money_read_and_default_on() {
-        assert!(
-            Config::default().money,
-            "money is on unless the user sets money = no"
-        );
-        let (c, _) = parse("[trainer]\nvehicle = bati\n");
-        assert!(c.money, "a missing key leaves money on");
-        let (c, _) = parse("[risky]\nmoney = no\n");
-        assert!(!c.money, "money = no turns it off");
-        let (c, notes) = parse("[trainer]\nnos_key = x\n[risky]\nmoney = yes\n");
-        assert!(notes.is_empty(), "{notes:?}");
-        assert_eq!(c.nos_key, b'X');
-        assert!(c.money);
-        let (c, notes) = parse("[trainer]\nnos_key = f13\n");
-        assert_eq!(c.nos_key, DEFAULT_NOS_KEY);
+    fn auto_repair_is_on_unless_the_ini_says_no() {
+        assert!(Config::default().auto_repair);
+        let (c, notes) = parse("");
+        assert!(c.auto_repair && notes.is_empty(), "no file text: on");
+        let (c, _) = parse("[trainer]\nammo = 100\n");
+        assert!(c.auto_repair, "a missing key means on");
+        let (c, notes) = parse("[trainer]\nauto_repair = no\n");
+        assert!(!c.auto_repair && notes.is_empty());
+        let (c, _) = parse("[trainer]\nauto_repair = yes\n");
+        assert!(c.auto_repair);
+        let (c, notes) = parse("[trainer]\nauto_repair = maybe\n");
+        assert!(c.auto_repair, "a bad value keeps the default");
         assert_eq!(notes.len(), 1);
+        let dir = std::env::temp_dir().join(format!("ghst-autorepair-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ghst-trainer.ini");
+        write_key(&path, "trainer", "auto_repair", "no").unwrap();
+        assert!(
+            !parse(&std::fs::read_to_string(&path).unwrap())
+                .0
+                .auto_repair
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn weapon_pickups_reads_and_a_file_keeps_its_other_lines() {
-        let (c, notes) = parse("[trainer]\nweapon_pickups = yes\n");
-        assert!(notes.is_empty(), "{notes:?}");
-        assert!(c.weapon_pickups);
+    fn menu_row_keys_saved_by_older_versions_are_ignored_and_defaults_stay() {
+        let d = Config::default();
+        assert!(!d.spawn_inside, "Spawn in front by default");
+        assert!(d.ghost_preview, "Ghost preview on by default");
+        let (c, notes) = parse(
+            "[trainer]\nspawn_mode = Inside\nghost_preview = no\nweapon_pickups = yes\nmenu_side = left\npanel_opacity = 80\nmotion = off\nmission_patches = yes\n",
+        );
+        assert!(
+            notes.is_empty(),
+            "ignored quietly, one line in the log instead: {notes:?}"
+        );
+        assert!(c.ignored_menu_keys);
+        assert_eq!(
+            (
+                c.spawn_inside,
+                c.ghost_preview,
+                c.weapon_pickups,
+                c.menu_side,
+                c.motion,
+                c.mission_patches
+            ),
+            (
+                d.spawn_inside,
+                d.ghost_preview,
+                d.weapon_pickups,
+                d.menu_side,
+                d.motion,
+                d.mission_patches
+            )
+        );
+        assert_eq!(c.panel_opacity, d.panel_opacity);
+        let (c, _) = parse("[trainer]\nammo = 99\n");
+        assert!(!c.ignored_menu_keys);
+    }
+
+    #[test]
+    fn write_key_updates_one_line_and_keeps_the_others() {
         let dir = std::env::temp_dir().join(format!("ghst-ini-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("ghst-trainer.ini");
@@ -430,17 +461,58 @@ mod tests {
             "[trainer]\nvehicle = sanchez\nammo = 250\n# keep me\n",
         )
         .unwrap();
-        write_key(&path, "trainer", "weapon_pickups", "yes").unwrap();
+        write_key(&path, "trainer", "auto_repair", "no").unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("vehicle = sanchez"));
         assert!(text.contains("ammo = 250"));
         assert!(text.contains("# keep me"));
-        assert!(text.contains("weapon_pickups = yes"));
-        write_key(&path, "trainer", "weapon_pickups", "no").unwrap();
+        assert!(text.contains("auto_repair = no"));
+        write_key(&path, "trainer", "auto_repair", "yes").unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("weapon_pickups = no"));
-        assert_eq!(text.matches("weapon_pickups").count(), 1);
-        let _ = std::fs::remove_file(&path);
-        let _ = std::fs::remove_dir(&dir);
+        assert!(text.contains("auto_repair = yes"));
+        assert_eq!(text.matches("auto_repair").count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn only_auto_repair_is_written_to_the_ini() {
+        // Every source file of the menu and the trainer: the only call that writes a setting is set_auto_repair's.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut sources = Vec::new();
+        let mut stack = vec![dir.join("src"), dir.join("../ghst-trainer/src")];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let path = e.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|x| x == "rs") {
+                    sources.push((path.clone(), std::fs::read_to_string(&path).unwrap()));
+                }
+            }
+        }
+        assert!(sources.len() > 10, "sources found");
+        let mut writers = Vec::new();
+        for (path, text) in &sources {
+            // Only the code before the file's tests counts.
+            let code = text.split("#[cfg(test)]").next().unwrap_or("");
+            for line in code.lines() {
+                let t = line.trim();
+                if t.starts_with("//") {
+                    continue;
+                }
+                if (t.contains("write_setting(") || t.contains("write_key("))
+                    && !t.starts_with("pub(crate) fn write_setting(")
+                    && !t.starts_with("fn write_key(")
+                    && !t.contains(", key, value)")
+                {
+                    writers.push(format!("{}: {t}", path.display()));
+                }
+            }
+        }
+        assert_eq!(
+            writers.len(),
+            1,
+            "only auto_repair may be written: {writers:?}"
+        );
+        assert!(writers[0].contains("auto_repair"), "{writers:?}");
     }
 }

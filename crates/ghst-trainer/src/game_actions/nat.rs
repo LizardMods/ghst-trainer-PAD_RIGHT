@@ -224,6 +224,12 @@ impl N {
         hash: 0x294E_68AB_8261_0485,
         slots: 3,
     };
+    /// natives-1794606036.json:961 (corroborated, entity, int alpha, bool skin)
+    pub const SET_ENTITY_ALPHA: N = N {
+        name: "SET_ENTITY_ALPHA",
+        hash: 0xE261_8458_F208_96D4,
+        slots: 4,
+    };
     /// natives-1794606036.json:969 (corroborated, entity, bool, bool, bool)
     pub const SET_ENTITY_COLLISION: N = N {
         name: "SET_ENTITY_COLLISION",
@@ -452,6 +458,18 @@ impl N {
         hash: 0x5E3F_C767_85AA_9EBC,
         slots: 1,
     };
+    /// natives-1794606036.json:895 (inferred-medium, float): v0.5.6, held at 0 while Traffic is off (Kerosene src/world.cpp).
+    pub const SET_AMBIENT_VEHICLE_RANGE_MULTIPLIER_THIS_FRAME: N = N {
+        name: "SET_AMBIENT_VEHICLE_RANGE_MULTIPLIER_THIS_FRAME",
+        hash: 0xFA3F_F61B_2CBD_A50C,
+        slots: 1,
+    };
+    /// natives-1794606036.json:6663 (guide, float): v0.5.6, held at 0 while Pedestrians are off (Kerosene src/world.cpp).
+    pub const SET_AMBIENT_PED_DENSITY_MULTIPLIER_THIS_FRAME: N = N {
+        name: "_SET_AMBIENT_PED_DENSITY_MULTIPLIER_THIS_FRAME",
+        hash: 0x1DF5_91DA_54F2_AAC0,
+        slots: 1,
+    };
     /// natives-1794606036.json:933 (corroborated, bool)
     pub const SET_CREATE_RANDOM_COPS: N = N {
         name: "SET_CREATE_RANDOM_COPS",
@@ -556,11 +574,77 @@ impl N {
         hash: 0xF8D9_720A_B963_3C40,
         slots: 3,
     };
+    /// The slot a vehicle part goes in: (item) -> slot hash. Kerosene (ACDevkit/Kerosene, MIT) `src/vehshop.cpp`
+    /// `modelParts` sorts a model's parts by it; natives-1794606036.json names it `_0xAC7E989CA0303B7A` (unnamed).
+    pub const VEHICLE_ITEM_SLOT: N = N {
+        name: "_0xAC7E989CA0303B7A (vehicle part slot)",
+        hash: 0xAC7E_989C_A030_3B7A,
+        slots: 1,
+    };
+    /// Hides a vehicle's neon lights: natives-1794606036.json SUPPRESS_NEONS_ON_VEHICLE (entity, bool), inferred-medium,
+    /// not seen in another menu.
+    pub const SUPPRESS_NEONS_ON_VEHICLE: N = N {
+        name: "SUPPRESS_NEONS_ON_VEHICLE",
+        hash: 0x2D33_01DF_FC5A_2B99,
+        slots: 3,
+    };
     /// Removes a vehicle part: gta6master `src/trainer_features.cpp:36` `mod_remove`; natives-1794606036.json:4936.
     pub const VEHICLE_PART_REMOVE: N = N {
         name: "_0xBAF45734DD937C4E (vehicle part remove)",
         hash: 0xBAF4_5734_DD93_7C4E,
         slots: 3,
+    };
+    /// Every tank of the vehicle at this fraction of its capacity (0 to 1): Kerosene (MIT) src/fuel.cpp:5
+    /// _SET_PETROL_LEVEL_FRACTION; natives-1794606036.json:2244 (unnamed: entity, float).
+    pub const SET_PETROL_LEVEL_FRACTION: N = N {
+        name: "_0x27AF2B2CB362AC7B (petrol level fraction)",
+        hash: 0x27AF_2B2C_B362_AC7B,
+        slots: 3,
+    };
+    /// The level never drops below this fraction of the tank (1.0: infinite fuel, 0.0: off): Kerosene src/fuel.cpp:6
+    /// _SET_MIN_PETROL_LEVEL_FRACTION; natives-1794606036.json:3507 (unnamed: entity, float).
+    pub const SET_MIN_PETROL_LEVEL_FRACTION: N = N {
+        name: "_0x6B5AE56CDDA2D72A (minimum petrol level fraction)",
+        hash: 0x6B5A_E56C_DDA2_D72A,
+        slots: 3,
+    };
+    /// Links a vehicle to the player's garage record (vehicle, record key) -> bool: the method of worldsmith by
+    /// worldsmithh's link_record; natives-1794606036.json:2378 (unnamed: entity, int).
+    pub const VEHICLE_LINK_RECORD: N = N {
+        name: "_0x2EC787B5B6839B3A (vehicle link record)",
+        hash: 0x2EC7_87B5_B683_9B3A,
+        slots: 3,
+    };
+    /// Gives a vehicle the look its garage record keeps (vehicle, record key) -> bool: the method of worldsmith by
+    /// worldsmithh's apply_record; natives-1794606036.json:5652 (unnamed: entity, int).
+    pub const VEHICLE_APPLY_RECORD: N = N {
+        name: "_0xDE70272384A816A7 (vehicle apply record)",
+        hash: 0xDE70_2723_84A8_16A7,
+        slots: 3,
+    };
+    /// natives-1794606036.json:251 (corroborated, entity) -> model hash.
+    pub const GET_ENTITY_MODEL: N = N {
+        name: "GET_ENTITY_MODEL",
+        hash: 0x6DEF_2C9A_2589_560C,
+        slots: 2,
+    };
+    /// natives-1794606036.json:234 (corroborated, entity) -> the driver's reference.
+    pub const GET_DRIVER_OF_VEHICLE: N = N {
+        name: "GET_DRIVER_OF_VEHICLE",
+        hash: 0x9C81_75D8_D69C_4A3E,
+        slots: 2,
+    };
+    /// natives-1794606036.json (corroborated, entity, bool, bool)
+    pub const CLEAR_PED_TASKS_IMMEDIATELY: N = N {
+        name: "CLEAR_PED_TASKS_IMMEDIATELY",
+        hash: 0x834C_DF67_555C_B075,
+        slots: 4,
+    };
+    /// natives-1794606036.json (corroborated, entity)
+    pub const GET_ENTITY_CAN_BE_DAMAGED: N = N {
+        name: "GET_ENTITY_CAN_BE_DAMAGED",
+        hash: 0x0D0F_FA02_8A20_618C,
+        slots: 2,
     };
     /// Fills the nitrous: gta6master `src/trainer_features.cpp:37` `nitro_fill` (vehicle, 1.0). The NativeDB names
     /// this hash SET_NEXT_DESIRED_MOVE_STATE (natives-1794606036.json:1022, inferred-medium): the two disagree, so
@@ -638,6 +722,61 @@ impl N {
         hash: 0x61DE_A2C9_752A_9062,
         slots: 3,
     };
+    /// natives-1794606036.json:963 (corroborated, entity, bool, bool): v0.5.8, the sweep makes an ambient entity
+    /// its own before deleting it (Kerosene src/game.cpp deleteEntity, MIT).
+    pub const SET_ENTITY_AS_MISSION_ENTITY: N = N {
+        name: "SET_ENTITY_AS_MISSION_ENTITY",
+        hash: 0xF7D1_A791_23E6_3D77,
+        slots: 4,
+    };
+    /// natives-1794606036.json:119 (corroborated, address of the reference): v0.5.8 sweep.
+    pub const DELETE_PED: N = N {
+        name: "DELETE_PED",
+        hash: 0x066C_9A3A_33F1_0EBF,
+        slots: 1,
+    };
+    /// natives-1794606036.json:120 (corroborated, address of the reference): v0.5.8 sweep.
+    pub const DELETE_VEHICLE: N = N {
+        name: "DELETE_VEHICLE",
+        hash: 0x73B5_8F07_1DF5_6F62,
+        slots: 1,
+    };
+    /// natives-1794606036.json:354 (corroborated, entity, int): v0.5.8, a vehicle's occupants go before it.
+    pub const GET_PED_IN_VEHICLE_SEAT: N = N {
+        name: "GET_PED_IN_VEHICLE_SEAT",
+        hash: 0x8F49_AC99_44BF_22DD,
+        slots: 3,
+    };
+    /// natives-1794606036.json:579 (corroborated, entity): v0.5.8, a player is never deleted.
+    pub const IS_PED_A_PLAYER: N = N {
+        name: "IS_PED_A_PLAYER",
+        hash: 0x7393_4974_EDAC_B3CB,
+        slots: 2,
+    };
+    /// natives-1794606036.json:515 (corroborated, entity): v0.5.8, a towed or attached vehicle is left alone.
+    pub const IS_ENTITY_ATTACHED: N = N {
+        name: "IS_ENTITY_ATTACHED",
+        hash: 0x40A6_3F48_1195_29C5,
+        slots: 2,
+    };
+    /// natives-1794606036.json:418 (corroborated, entity): v0.5.8, auto repair repairs only a damaged vehicle.
+    pub const GET_VEHICLE_BODY_HEALTH: N = N {
+        name: "GET_VEHICLE_BODY_HEALTH",
+        hash: 0x81CC_3E91_BDEE_C47A,
+        slots: 2,
+    };
+    /// natives-1794606036.json:422 (corroborated, entity): v0.5.8 auto repair.
+    pub const GET_VEHICLE_ENGINE_HEALTH: N = N {
+        name: "GET_VEHICLE_ENGINE_HEALTH",
+        hash: 0xBC4D_DF7E_6F24_0053,
+        slots: 2,
+    };
+    /// natives-1794606036.json:439 (corroborated, entity): v0.5.8 auto repair.
+    pub const GET_VEHICLE_PETROL_TANK_HEALTH: N = N {
+        name: "GET_VEHICLE_PETROL_TANK_HEALTH",
+        hash: 0x92AF_6741_E1A5_64CA,
+        slots: 2,
+    };
 }
 
 /// The game scripts' "tracker" literal (joaat, `names/script_hashes.tsv:5066`: 74 uses in 30 programs, next to
@@ -706,6 +845,15 @@ mod tests {
         assert_eq!(N::SET_VEHICLE_DIRT_LEVEL.hash, 0x116E_A2F5_8A73_CB9F);
         // MandyMenu's SET_PLAYER_WANTED_LEVEL handler (spawn.rs:54, 0x3E91DB0) is this hash's in the NativeDB.
         assert_eq!(N::VI_RAISE_PLAYER_WANTED_LEVEL.hash, 0x88C9_7E5E_37D8_2C5F);
+        // v0.5.6: the two natives Traffic / Pedestrians off hold at 0 (NativeDB json lines 895 and 6663).
+        assert_eq!(
+            N::SET_AMBIENT_VEHICLE_RANGE_MULTIPLIER_THIS_FRAME.hash,
+            0xFA3F_F61B_2CBD_A50C
+        );
+        assert_eq!(
+            N::SET_AMBIENT_PED_DENSITY_MULTIPLIER_THIS_FRAME.hash,
+            0x1DF5_91DA_54F2_AAC0
+        );
         assert_eq!(N::SET_ENTITY_HEALTH.slots, 7);
         assert_eq!(N::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS.slots, 9);
     }

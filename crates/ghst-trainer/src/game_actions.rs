@@ -27,7 +27,7 @@
 //!
 //! Modified 2026-11-30 for GHST Trainer: VIper's rows ([`viper`]) and weather types; under the loader lock only the
 //! hooked call is found and redirected, the rest is looked for on a thread of ours ([`scan`]); the nine vehicle
-//! cheats' rows gave way to the model list and F5.
+//! cheats' rows gave way to the model list.
 //!
 //! Modified 2026-11-30 for leonida-trainer: on by default; the ped-position write experiment
 //! (`LEONIDA_GAME_ACTIONS_WARP`, `nudge`), `lift` and `native` were removed; spawning by model name was added
@@ -56,12 +56,17 @@ use crate::mem;
 use crate::place;
 
 mod character_swap;
+mod custom;
 mod fixes;
+mod ghost;
 mod god;
 mod ground;
+mod gunmod;
 mod heat;
+mod kit;
 mod more;
 mod nat;
+mod population;
 mod risky;
 mod tpveh;
 mod viper;
@@ -132,6 +137,8 @@ pub enum Request {
     HeatClear,
     /// Player > Money > Wallet & bank status: the cash, stash, bank and total balances read ([`risky`]).
     MoneyStatus,
+    /// A v0.5.4 row ([kit]): BuckMe, a car part, unlocks, my cars, fuel or undo teleport.
+    Kit(kit::K),
     /// Teleport > Teleport vehicle to waypoint: the driven land vehicle to the road node nearest the waypoint ([`tpveh`]).
     TeleportVehicle,
 }
@@ -225,6 +232,13 @@ fn class_of_key(key: u64) -> Class {
         .chain(classes::AIRCRAFT.iter())
         .find(|m| model_key(m) == key)
         .map_or(Class::Land, |m| classes::class_of(m))
+}
+
+/// Whether the model of `key` is a trailer or a train car, which Spawn inside never puts you in.
+fn stays_in_front(key: u64) -> bool {
+    classes::GAME_CLASS.iter().any(|(m, c)| {
+        matches!(c, classes::Game::Trailer | classes::Game::Train) && model_key(m) == key
+    }) || classes::TRAINS.iter().any(|m| model_key(m) == key)
 }
 
 /// A model's key in the title: the low 64 bits of MurmurHash3_x64_128 (seed 0) of its ASCII-lower-cased name. The
@@ -766,6 +780,8 @@ impl Game {
                 Ok("weather runs again".into())
             }
             Request::Spawn(key) if self.natives.find(nat::N::REQUEST_MODEL.hash).is_some() => {
+                // SAFETY: forwarded from this function's contract.
+                unsafe { self.ghost_stop("you are spawning a vehicle") };
                 // v0.3.1 spawned at once and a model not yet in memory gave nothing. The model is asked for first
                 // (REQUEST_MODEL with the 64-bit key, as MandyMenu does: `src/spawn.rs:536-552`, GPL-3.0) and held
                 // for SPAWN_HOLD before the spawn; HAS_MODEL_LOADED is not polled (MandyMenu: it faults off a script).
@@ -778,6 +794,8 @@ impl Game {
                 ))
             }
             Request::Spawn(key) | Request::SpawnHeld(key) => {
+                // SAFETY: forwarded from this function's contract.
+                unsafe { self.ghost_stop("you are spawning a vehicle") };
                 let ped = self.ped().ok_or("no player")?;
                 let spawn = self.spawn_function()?;
                 let call: unsafe extern "win64" fn(u64) =
@@ -889,6 +907,7 @@ impl Game {
             Request::Character(what) => unsafe { self.swap(what, frame) },
             Request::Port(extra, value) => unsafe { self.do_extra(extra, value, frame) },
             Request::More(m, value) => unsafe { self.more(m, value) },
+            Request::Kit(k) => unsafe { self.kit(k, frame) },
             Request::Heal => unsafe { self.heal(frame) },
             Request::Money(amount) => unsafe { self.start_money(amount, frame) },
             // SAFETY: forwarded from this function's contract.
@@ -1052,6 +1071,10 @@ impl Game {
             .drain(..)
             .collect();
         for request in asked {
+            if kit::is_teleport(&request) {
+                // SAFETY: forwarded from this function's contract.
+                unsafe { self.note_back() };
+            }
             // SAFETY: forwarded from this function's contract.
             match unsafe { self.perform(&request, frame) } {
                 Ok(line) => {
@@ -1062,6 +1085,7 @@ impl Game {
                 }
                 Err(why) => {
                     log(&format!("update {frame}: {request:?} not done: {why}"));
+                    leonida_menu::sixm::note_request_failed(&format!("{request:?}"), &why);
                     if matches!(
                         request,
                         Request::Spawn(_)
@@ -1073,6 +1097,7 @@ impl Game {
                             | Request::Money(_)
                             | Request::MoneyStatus
                             | Request::TeleportVehicle
+                            | Request::Kit(_)
                     ) || viper::is_waypoint(&request)
                     {
                         knobs::notify(why, true);
@@ -1101,12 +1126,17 @@ impl Game {
                 Ok(line) => log(&format!("update {frame}: {line}")),
                 Err(why) => {
                     log(&format!("update {frame}: held spawn not done: {why}"));
+                    leonida_menu::sixm::note_request_failed("held spawn", &why);
                     knobs::notify(why, true);
                 }
             }
         }
         // SAFETY: forwarded from this function's contract.
         unsafe { self.keep_more(frame) };
+        if kit::busy(frame) {
+            // SAFETY: forwarded from this function's contract.
+            unsafe { self.keep_kit(frame) };
+        }
         // SAFETY: forwarded from this function's contract.
         if risky::busy() {
             // SAFETY: forwarded from this function's contract.
@@ -1144,6 +1174,10 @@ impl Game {
                 self.keep_spawn(frame);
             }
         }
+        if ghost::busy() {
+            // SAFETY: forwarded from this function's contract.
+            unsafe { self.keep_ghost(frame) };
+        }
         if CLOCK_SYNC.load(Ordering::Relaxed) && self.sites.has(CLOCK_SITES) {
             let (hour, minute, second) = local_time();
             if self
@@ -1177,12 +1211,14 @@ fn work_waits(frame: u64) -> bool {
         || (GOD.load(Ordering::Relaxed) && frame >= GOD_AT.load(Ordering::Relaxed) + GOD_EVERY)
         || (WORLD_ON.load(Ordering::Relaxed) && frame >= WORLD_AT.load(Ordering::Relaxed) + WORLD_EVERY)
         || more::every_frame()
+        || kit::busy(frame)
         || risky::busy()
         || SPAWN_HELD.lock().is_ok_and(|h| h.is_some())
         || viper::keep_due(frame)
         || viper_port::keep_due(frame)
         || viper_port::busy()
         || ground::busy() || character_swap::busy()
+        || ghost::busy()
 }
 
 /// How many of the title's updates apart god mode is given to the player again while it is on.
@@ -1323,17 +1359,18 @@ fn ours(id: &str) -> bool {
         || id.starts_with("ped.")
         || id.starts_with("swap.")
         || id == "weapons.pickup"
+        || id == "weapons.full_mod"
         || viper::feat(id).is_some()
         || viper_port::feat(id).is_some()
         || viper::dimmed(id).is_some()
         || more::feat(id).is_some()
         || more::no_native(id)
         || risky::ours(id)
+        || kit::feat(id).is_some()
         || TIMES.iter().any(|(row, _, _)| *row == id)
         || matches!(
             id,
             "player.heal"
-                | "hotkey.spawn_vehicle"
                 | "world.inspect"
                 | "weather.natural"
                 | "player.god"
@@ -1388,12 +1425,15 @@ fn available(id: &str) -> Option<Result<(), String>> {
     if risky::ours(id) {
         return Some(game.ready(&[], false).and_then(|()| risky::missing(game)));
     }
+    if let Some(row) = kit::feat(id) {
+        return Some(
+            game.ready(&[], false)
+                .and_then(|()| kit::missing(game, row)),
+        );
+    }
     Some(match id {
         "player.heal" => game.heal_ready(),
         "world.inspect" => game.ready(&[], false),
-        "hotkey.spawn_vehicle" => game
-            .ready(&[Site::CheatTable, Site::PlayerPed], true)
-            .and_then(|()| game.spawn_function().map(|_| ())),
         "player.god" => game.ready(&[], true).and_then(|()| {
             [PLAYER_PED_ID, SET_ENTITY_INVINCIBLE]
                 .iter()
@@ -1409,10 +1449,8 @@ fn available(id: &str) -> Option<Result<(), String>> {
         id if id == "ped.yourself" || id.starts_with("ped.") || id.starts_with("swap.") => game
             .ready(&[], true)
             .and_then(|()| character_swap::missing(game, id).map_or(Ok(()), Err)),
-        "weapons.pickup" => game.ready(&[], true),
-        "player.wanted"
-        | "player.never_wanted"
-        | "player.heat_clear" => game.wanted_ready(),
+        "weapons.pickup" | "weapons.full_mod" => game.ready(&[], true),
+        "player.wanted" | "player.never_wanted" | "player.heat_clear" => game.wanted_ready(),
         "time.hour" | "time.forward" | "time.back" | "time.system" => {
             game.ready(CLOCK_SITES, false)
         }
@@ -1440,6 +1478,9 @@ fn value(id: &str) -> Option<Value> {
     }
     if let Some(m) = more::feat(id) {
         return Some(more::value(m));
+    }
+    if let Some(row) = kit::feat(id) {
+        return Some(kit::value(row));
     }
     let game = GAME.get()?;
     Some(match id {
@@ -1514,6 +1555,14 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
             Some(format!("Asked the game: {id}{state}."))
         }));
     }
+    if let Some(row) = kit::feat(id) {
+        return Some(kit::ask(row, value).map(|(k, line)| {
+            if let Some(k) = k {
+                ask(Request::Kit(k));
+            }
+            Some(line)
+        }));
+    }
     if risky::ours(id) {
         return Some(risky::apply(id, value).map(|asked_for| match asked_for {
             Some(risky::Ask::Grant(amount)) => {
@@ -1534,13 +1583,6 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
             Request::Heal,
             "Healing: natives first, the game's cheat if still short.".into(),
         ),
-        ("hotkey.spawn_vehicle", _) => {
-            let name = viper::config().vehicle.clone();
-            asked(
-                Request::Spawn(model_key(&name)),
-                format!("Asked the title's vehicle spawn for {name}."),
-            )
-        }
         ("world.inspect", _) => asked(Request::Info, "Written to ghst-trainer.log.".into()),
         ("weather.natural", _) => asked(
             Request::WeatherFree,
@@ -1568,28 +1610,31 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
                 format!("Asked the title's vehicle spawn for {name}."),
             )
         }
-        ("weapons.pickup", Value::Bool(on)) => leonida_menu::config::set_weapon_pickups(on)
-            .map(|()| {
-                Some(format!(
-                    "Weapons will be {}.",
-                    if on {
-                        "dropped as pickups at your feet"
-                    } else {
-                        "given into your inventory"
-                    }
-                ))
-            })
-            .map_err(|why| format!("The setting was changed for this session only: {why}"))
-            .or_else(|why| {
-                Ok(Some(format!(
-                    "Weapons will be {} ({why}).",
-                    if on {
-                        "dropped as pickups"
-                    } else {
-                        "given to you"
-                    }
-                )))
-            }),
+        ("weapons.full_mod", _) => {
+            let seed = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(1, |d| d.as_nanos() as u64);
+            let (parts, finish) = gunmod::random_build(&[], &[], &mut gunmod::Rng(seed));
+            log(&format!(
+                "gun mod: picked {} parts and finish {finish:?} from the attachment lists known for this build (none are)",
+                parts.len()
+            ));
+            log(
+                "gun mod: Fully mod my gun pressed; no weapon part path is shown working on build 1.0.2.1, so nothing was changed",
+            );
+            Err("Fully mod my gun: no way to fit weapon parts is shown working on this build, so nothing was changed (gun mod: in ghst-trainer.log).".into())
+        }
+        ("weapons.pickup", Value::Bool(on)) => {
+            leonida_menu::config::set_weapon_pickups(on);
+            Ok(Some(format!(
+                "Weapons will be {}.",
+                if on {
+                    "dropped as pickups at your feet"
+                } else {
+                    "given into your inventory"
+                }
+            )))
+        }
         ("swap.lead", _) => asked(
             Request::Character(character_swap::Swap::Lead),
             "Asked to switch to the other lead (Jason or Lucia).".into(),
@@ -2106,7 +2151,7 @@ unsafe fn look(base: usize, info: &ImageInfo) -> Result<(), String> {
         let found = if game.natives.find(hash).is_some() {
             "found"
         } else {
-            "NOT found (its items stay dimmed)"
+            "NOT found (its items may not work: orange star, nothing called)"
         };
         log(&format!("game actions: native {name} {found}"));
     }
@@ -2320,14 +2365,17 @@ mod tests {
             .iter()
             .flat_map(|p| p.items.iter().map(|i| i.id))
             .collect();
-        // Every row but the menu's own and the teleports (the menu's player hook) is the game actions'.
+        // Every row but the menu's own and the teleports (the menu's player hook) is the game actions'; Undo teleport
+        // (v0.5.4) and teleport to waypoint with the vehicle are the game actions' too.
         for id in &ids {
             let menus = id.starts_with("go.")
-                || (id.starts_with("teleport.") && *id != "teleport.vehicle_waypoint")
+                || (id.starts_with("teleport.")
+                    && !matches!(*id, "teleport.vehicle_waypoint" | "teleport.undo"))
                 || id.starts_with("menu.")
                 || id.starts_with("settings.")
                 || id.starts_with("hdr.")
-                || *id == "world.mission_patches";
+                || *id == "world.mission_patches"
+                || *id == "vehicles.spawn_mode";
             assert_eq!(ours(id), !menus, "{id}");
         }
         for id in [
@@ -2349,7 +2397,9 @@ mod tests {
         assert!(
             ids.iter()
                 .filter(|id| ours(id))
-                .all(|id| !id.starts_with("go.") && (!id.starts_with("teleport.") || *id == "teleport.vehicle_waypoint"))
+                .all(|id| !id.starts_with("go.")
+                    && (!id.starts_with("teleport.")
+                        || matches!(*id, "teleport.vehicle_waypoint" | "teleport.undo")))
         );
         assert!(
             ids.iter()

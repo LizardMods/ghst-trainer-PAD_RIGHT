@@ -4,7 +4,7 @@
 //! one, on load:
 //!
 //! 1. starts its log, `ghst-trainer.log` beside the DLL ([`log`]);
-//! 2. reads `ghst-trainer.ini` (hotkeys, F5's vehicle, F6's weapons) and keeps the menu's keys and pad buttons
+//! 2. reads `ghst-trainer.ini` (saved settings, Give loadout's weapons) and keeps the menu's keys and pad buttons
 //!    from the title while it is open ([`keys`]);
 //! 3. waits for the loader to map the title and then finds and hooks the title's code ([`hook`],
 //!    [`game_actions`]);
@@ -17,6 +17,7 @@
 
 #[cfg(windows)]
 mod game_actions;
+pub mod ghost;
 pub mod hook;
 pub mod imports;
 pub mod init;
@@ -28,6 +29,8 @@ pub mod overlay;
 pub mod place;
 #[cfg(windows)]
 mod single;
+#[cfg(windows)]
+mod sixm;
 pub mod vehicles;
 
 #[cfg(windows)]
@@ -69,7 +72,7 @@ mod dll {
         game_actions::teleport(to)
     }
 
-    /// `ghst-trainer.ini` beside the DLL: the hotkeys, F5's vehicle and F6's weapons (the defaults without it).
+    /// `ghst-trainer.ini` beside the DLL: saved settings and Give loadout's weapons (the defaults without it).
     fn load_config(dir: &std::path::Path) {
         let file = dir.join(leonida_menu::config::FILE_NAME);
         let config = match std::fs::read_to_string(&file) {
@@ -92,8 +95,21 @@ mod dll {
                 leonida_menu::config::Config::default()
             }
         };
-        log(&format!("hotkeys: F4 menu; {}", config.keys.describe()));
-        leonida_menu::hotkeys::configure(config.keys.clone());
+        log(
+            "keys: F4 opens the menu; no action hotkeys (removed in v0.5.3, every action is on its menu row)",
+        );
+        if config.old_hotkeys {
+            log(&format!(
+                "{}: its [keys] lines and vehicle are from before v0.5.3 and are ignored",
+                leonida_menu::config::FILE_NAME
+            ));
+        }
+        if config.ignored_menu_keys {
+            log(&format!(
+                "{}: keys that menu rows used to save (spawn_mode, ghost_preview, menu_side, panel_opacity, motion, mission_patches, weapon_pickups) are ignored since v0.5.5; every row starts at its default, and only auto_repair is read and saved",
+                leonida_menu::config::FILE_NAME
+            ));
+        }
         leonida_menu::config::apply(&config, file);
         game_actions::configure(config);
     }
@@ -132,6 +148,7 @@ mod dll {
         load_config(&dir);
         leonida_menu::picture::set_dir(&dir);
         keys::install();
+        crate::sixm::start();
         game_actions::provide();
         knobs::provide_player(PlayerHook {
             ready: game_actions::teleports_ready,

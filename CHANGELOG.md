@@ -1,5 +1,225 @@
 # Changelog
 
+## v0.5.9
+
+Fix for the instant crash when Traffic is switched off (solo, Vodka). Nothing here was tried in the game before
+release; Traffic and Pedestrians keep their orange star. No new rows, no hotkeys, and still only auto_repair is saved.
+
+- **Switching Traffic off no longer crashes the game** (fixed). The log of the crashed session ends on the line that
+  says Traffic went off, and the breadcrumb file never reached the sweep's first step. Between those two points the
+  only thing new in v0.5.8 was the part that switched the random trains, boats and parked-car generators off while
+  Traffic was off; the density settings before it and the start of the sweep after it are the same code v0.5.7 ran
+  without crashing when Traffic went off. That part is removed: Traffic off is back to density 0, the ambient range
+  at 0 and the v0.5.8 sweep. The No random trains and No random boats rows are unchanged.
+- **More crash breadcrumbs** (new). ghst-trainer-trace.txt now also names the update Traffic or Pedestrians goes off,
+  when a sweep is due and starts, the checks on each car and person, and each of the two delete steps (made the
+  script's own, then deleted), so if the game still crashes, its last line names the exact step.
+
+## v0.5.8
+
+Fix for the freeze while drifting with Traffic off, Pedestrians off and Auto repair on (solo, not 6M). Nothing here
+was tried in the game before release; the changed rows keep their orange star. No new rows, no hotkeys, and still
+only auto_repair is saved.
+
+- **Traffic / Pedestrians off no longer delete cars and people the unsafe way** (fixed, likely cause of the freeze).
+  The log of the frozen session ended in the middle of the sweeps (up to 87 cars and 200 people removed every 5 s
+  while driving fast), with nothing else running. Causes found in the code: v0.5.6 removed them with the game's
+  raw delete functions (the ones the one-shot Clear area uses) every 400 ms, right up to your bumper; and under the
+  LARP loader a ped's vehicle does not read, so a driver sitting in a moving car counted as a ped on foot and was
+  deleted out from under the car. Now:
+  - removal goes through the game's script delete natives (made the script's own first, then deleted, then checked
+    gone), as Kerosene's sweep does (MIT, see THIRD_PARTY.md); a vehicle's people are removed before the vehicle,
+    and a vehicle is never deleted with someone still in it;
+  - a ped in or getting into a vehicle is never removed on its own, and a towed or attached vehicle stays;
+  - nothing within 15 m of you is touched, so what you are hitting or about to hit stays;
+  - nothing is removed until it has been around for 1.5 s (cars and people still being made are left alone);
+  - one sweep a second (was 400 ms), at most 6 cars and 10 people a time (was 24 and 40), and a sweep stops after
+    3 ms of the frame and leaves the rest for the next.
+- **Fewer cars made in the first place** (new). While Traffic is off, the random trains and boats are off and the
+  parked-car generators within 200 m of you are switched off every 2 s; turning Traffic back on brings all of them
+  back (trains and boats stay off if their own rows say so). The game's population-budget and garbage-truck switches
+  are not in this build's native table, so they are not used.
+- **Auto repair repairs only a damaged vehicle** (changed). It used to fully fix the car every half second, drifting
+  or not; now it reads the body, engine and fuel-tank health and repairs only when one is below 990 of 1000, at most
+  once a second. The car is still kept invincible with tyres that can't burst, as before.
+- **Crash breadcrumbs** (new). Before each risky step (a sweep's pool read, each batch of deletes, a repair) GHST
+  writes the step to ghst-trainer-trace.txt beside the log, so if the game freezes or crashes its last line names
+  what was running. The next start copies those steps into ghst-trainer.log as crash-trace: lines, and while
+  playing a crash-trace: line also goes into the log at most every 5 s.
+- **Nothing is greyed out any more** (changed). A row that cannot work in this game build (for example Skip cutscene,
+  whose lock function is not in this build) stays enabled with an orange star, and its note says "May not work
+  here:" and why. Pressing it calls nothing, shows the reason and logs a menu: line. While the game is still loading,
+  rows show the loading reason without a star.
+
+## v0.5.7
+
+SixM (6M) multiplayer: GHST now says in the log whether SixM is loaded, logs every row that fails while it is
+loaded with a `sixm:` line and the reason, and marks the rows that likely can't work there. Nothing was tried in
+the game under SixM before this. No menu look change, no new rows, no hotkeys, and still only auto_repair is saved.
+
+- **SixM detection.** A thread looks for `sixm.dll`, `sixm_host.dll` or `sixm_game.dll` among the loaded modules
+  for the first two minutes and logs `sixm: detected (...)` or, after 20 s, `sixm: not detected` once. Loaded is not
+  the same as connected to a server; GHST cannot see that from outside SixM.
+- **Failures logged.** While SixM is loaded, a row the menu refuses is logged as `sixm: <row> failed: <reason>`,
+  and a request the title's thread could not do as `sixm: request <request> not done: <reason>`. A row that SixM
+  quietly undoes afterwards (clock, weather, wanted level) does not fail, so it is not logged; those rows carry the
+  note instead.
+- **No network control request.** The network-control natives exist in the 1.0.2.1 table but are stubs in this
+  build (the request does nothing, the check always says yes), so none is called. The log says so once when SixM
+  is detected.
+- **Rows that likely can't work in 6M** (clock, weather, rain, wind, wanted level and police, traffic and
+  pedestrians, slow motion, story money and bank, garage and register vehicle, character swap and the character
+  list, mission skips, attributes, story status) stay enabled, get the orange star and end their help with
+  "May not work in 6M." The row-by-row audit is in `plans/sixm-audit.md`.
+- SixM (traidy2222/sixm, GPL-3.0) was read for how it behaves; no code was copied.
+
+## v0.5.6
+
+Fix for one thing: Traffic and Pedestrians set to off now keep the streets empty. The changed rows keep their orange
+star (test it in the game). Nothing here was tried in the game before release. Nothing else changed: no menu look,
+no new rows, no hotkeys, and both rows still start on at Medium every game start and are not saved.
+
+- **Traffic off / Pedestrians off stay off** (fixed). Cause, from the code (no in-game log yet): v0.5.5 only gave the
+  game a density of 0 every update. The game's density settings change how many *new* cars and people it makes, not
+  the ones already there, and nothing ever removed those, so cars and people were still around and kept coming back.
+  Now, for as long as a row is off: the density is held at 0 every update (as before), the range new cars are made
+  in (Traffic) and the ambient people density (Pedestrians) are held at 0 too, and every 400 ms the ambient cars or
+  people within 100 m are removed (at most 24 cars and 40 people a time, so a crowd goes over a few sweeps, not in
+  one hitch). The removal is the one Clear area uses. Never removed: you, your vehicle and who is in it (and the last vehicle you used, even parked), vehicles and
+  people GHST made (spawned vehicles, the companion, a swapped-in character), the story character a swap left beside
+  you, story characters and vehicles, and a vehicle with a non-random driver. Traffic off also removes the people
+  driving the traffic; Pedestrians off alone leaves them in their cars, Traffic off alone leaves people on foot.
+  Switching a row back on stops all of this at once and hands the game its own density back. Low and High keep
+  holding their density every update. Log lines: `traffic:` / `peds:` for each state change and for what the sweeps
+  removed (at most one line a kind every 5 s), and `traffic: sweep not done:` if a sweep cannot run (first 5 only).
+  The method is Kerosene's Density None (MIT, see THIRD_PARTY.md), re-written in Rust.
+- Parked cars and ambient police cars should count as traffic and be removed by the sweep too (not confirmed). Cars and people far from you
+  (more than 100 m) are left alone until you get closer.
+- Not done: the game's random trains and boats are not part of these rows (Vehicles has its own rows for them).
+
+## v0.5.5
+
+Every new or changed row has the orange star (test it in the game). Nothing here was tried in the game before
+release. No hotkeys were added: every feature is a menu row.
+
+- **Auto repair** (changed). Vehicles > More vehicle options > Auto repair is **on every time the game starts**, and
+  now means the vehicle takes **no damage at all**: it repairs and also keeps the vehicle invincible and its tyres
+  from bursting, re-applied on every update, so a vehicle you get into later is covered too. It is separate from
+  God mode (yours stays off by default). Turn it off in the row and it stays off: the choice is kept in
+  `ghst-trainer.ini` as `auto_repair = no`; a missing key means on. `autorepair:` log lines.
+- **Repair & clean removed** (changed). The manual Repair button on the first Vehicles page is gone. Cause, from the
+  code (no in-game log yet): it called the game's request-fix routine once and never read the result back, so when
+  the game ignored the request nothing showed. Auto repair re-applies the natives continuously.
+- **Teleport to waypoint with your vehicle** (changed). The vehicle is now moved by its handle through the game's
+  set-coordinates native, the one Forward 50 m and Up 10 m use for your vehicle, instead of only the engine's own
+  position setter, which refuses a vehicle whose setter it does not know. An unreadable driver or place no longer
+  refuses a vehicle the ped's own info names (the 30 m check stays for a vehicle found only by its handle; another
+  driver still refuses). The same move is used by Teleport vehicle to waypoint. Every step is logged with
+  `teleport:` / `tpveh:` lines: the pointer, the handle, the model key, the driver and your ped, the distance, which
+  gate refused, and which way of moving worked.
+- **Character swap** (changed). After a swap your god mode no longer sticks and the character you left no longer
+  walks off home. Kerosene's sequence (MIT) is followed step by step, each step logged with `swap:`: the target is
+  freed first; after the switch the new character's invincibility, damage flags and damage multipliers are set from
+  your God mode setting (off by default); the old character's invincibility is cleared, and a story character left
+  behind when you take a non-lead body is hidden and kept beside you, while after Jason / Lucia it is watched for
+  walking away and logged. Whether this cures it is unknown until tried in the game.
+- **Menu** (changed). Teleport > Nearest vehicle was an exact duplicate of Vehicles > More vehicle options > Enter
+  nearest vehicle and is removed (the Vehicle row stays and still counts for Undo teleport). A menu test now fails on
+  a repeated row id or a new repeated label.
+
+- **Most-used rows moved to the top** (changed). Player: God mode, Never wanted, Clear wanted level and heat, Heal,
+  Infinite ammo, Money, Infinite stamina, Fast run. Weapons: Explosive bullets and One-shot kills, moved there from
+  Player (same ids). Teleport: Teleport to waypoint first. World: Clear area first. Everything else keeps its order.
+- **Traffic and pedestrians** (changed). Four rows after Clear area: Traffic (on/off), Traffic level (Low / Medium /
+  High), Pedestrians (on/off), Pedestrian level. They start on at Medium (the game's own density) every game start and
+  are not kept in the ini. Whether off removes cars or people already spawned is not tried in game.
+- **Only auto repair is saved** (changed). No other menu row writes `ghst-trainer.ini` any more, and the keys older
+  versions saved for menu rows are ignored (logged once). Every row starts at its built-in default each game start.
+- **Register vehicle** (changed). It now also links the vehicle to a garage record of the same model you already own,
+  the link My cars uses, because the flags alone left the mod shop saying the vehicle isn't registered. If you own no
+  car of that model there is no record to link. Steps are logged with `register:`. Untested in game.
+- **Fully mod my gun** (new, Weapons). Enabled with an orange star. No surveyed menu for build 1.0.2.1 shows a weapon
+  part fitted in game (VINCO's Weapon Workshop marks its fit call Lab), so the press changes nothing, logs `gun mod:`
+  and says so. The random pick (one valid part per slot, a random finish) is tested.
+- **Customize page** (changed). No row is dimmed any more. Stock, Neon front / sides / rear, Light colour, Livery,
+  Body parts, Plates, Horn and Siren are enabled with orange stars and say "untested, may not work". Livery, body,
+  plates, siren, light colour and the new rows step through the parts of that kind that the car's model has in its
+  kits: the model lists and names are Octane's `data/Octane/parts.txt` (MIT, generated into `model_parts.rs`), and
+  each part's slot is asked of the game with the item-slot native, Kerosene's way (MIT). The previous part the row
+  put on is taken off first. Stock takes off the parts GHST put on that vehicle. Neon zones switch the whole neon
+  (the game's neon is one kit) and off asks SUPPRESS_NEONS_ON_VEHICLE. Horn steps through parts whose names say horn,
+  a guess. New rows, categories Kerosene's Mod Shop has: Tires, Spoiler, Bumpers, Hood, Side skirts, Exhaust, Roof,
+  Interior, Seats, Tail light tint, Pearlescent. Every step is logged with `custom:`.
+
+## v0.5.4
+
+Every new row has the orange star (new, test it in the game). Nothing here was tried in the game before release; back
+up your save before using BuckMe, Unlocks or My cars. No hotkeys were added: every feature is a menu row.
+
+- **BuckMe bank** (new). Money page > BuckMe: **+$10k**, **+$100k**, **+$1M**, **+$10M**, one press each. The money
+  goes in through the game's own bank deposit transaction (reason 0xBC9403C8), the way Octane's payBank and Kerosene
+  do it (both MIT, re-written in Rust): the inventory's transaction is opened, the deposit entry added and committed,
+  and the balance is read back for up to 3 s to confirm it rose. GHST never writes the balance. It runs only when the
+  bytes at each of Octane's addresses for build 1.0.2.1 are found, and only while the Money page is allowed
+  (`money = no` turns it off). `bank:` log lines.
+- **Full car customization** (changed). Vehicles > More vehicle options > Customize now fits parts through the
+  game's add / remove part natives (ViceHook's method, part ids from ViceHook, names from Kerosene, both MIT):
+  Max all performance, Engine, Transmission, Brakes, Suspension, Primary, Secondary and Third colour, Window tint,
+  Neon kit (one colour, every zone), Wheel style, a searchable **Rims** page (475 by shop name) and Random custom.
+  Still dimmed, each with its reason in the help: Stock (the remove native ignores the parts a paint or neon kit
+  stands for), Neon front / sides / rear (the game's neon is one kit for every zone), Light colour (v0.4.2's crash;
+  the headlight tint part ids aren't known), Livery, Body parts, Plates and Horn (their parts need the game's internal
+  part routine, which GHST doesn't call blind) and Siren (four parts the add native refuses outside a police kit).
+- **Unlocks** (new). Vehicles > More vehicle options > Unlocks: **Unlock race-locked items** (one press) and **Keep
+  unlocked** (re-applies every 10 s). The game's unlock table is set to open for the catalog's vehicle parts and
+  weapons and for four paid award lists, Octane's method (unlocks.cpp, MIT, re-written), limited per frame; clothes
+  are left alone. It runs only when Octane's unlock routine bytes are found. Octane tested this on a simulator only.
+  `unlock:` log lines.
+- **My cars** (new). Vehicles > More vehicle options > My cars: **List my cars** (read only: the garage's cars by
+  model, in the log and a notice), **Spawn all my cars around me** (up to 40, in a ring around you, three models at a
+  time, models loaded in the background, each car made directly like the ghost preview and then linked to its garage
+  record) and **Clear my spawned cars** (only the cars it spawned, never the one you're in). The garage is read with
+  worldsmith by worldsmithh's method (GPL-3.0-or-later, method only, re-implemented). If a car can't be linked to its
+  record, it stays as the same model in the ring, and the notice and log say how many. `garage:` log lines.
+- **Fuel & gauges** (new): **Refuel**, **Infinite fuel** (the game's minimum fuel level kept at full, Kerosene's
+  native) and **Speedometer**: a small panel at the bottom right in the menu's look (speed in mph), shown only while
+  the menu is closed and you're in a vehicle.
+- **Health regen** (new, Player): while on, your health climbs back by a twentieth of its maximum every half second,
+  never while dead.
+- **Undo teleport** (new, Teleport): goes back to where you were before the last teleport (each teleport row records
+  it).
+- **Teleport to waypoint** (changed; adapted from PR #18 by kk-nice): when you drive, your vehicle comes with you,
+  found by its handle when its pointer can't be read; boats are put on water near the waypoint; land vehicles on the
+  ground. It refuses, with a notice, when the vehicle is more than 30 m from you, you're not the driver, its model
+  can't be read, or it is an aircraft or a train. kk-nice's aircraft branch is left out.
+
+## v0.5.3
+
+- **No more action hotkeys** (changed). F5 (spawn vehicle), F6 (give weapons), Shift+F5 (clear wanted), Shift+F6
+  (never wanted), Shift+F10 (God mode), F10 (spawn companion), F11 (spawn prop), F12 (inspect) and Shift+F12 (what am
+  I looking at) are gone with their code (`leonida-menu/src/hotkeys.rs`), their `[keys]` lines in the ini and their
+  mentions in the menu help and README, so they no longer clash with Vodka's F5 to F10. Every action stays on its
+  menu row. The menu's own keys (F4 and navigation), F1 handing the keys back to VIctory and the NOS key stay. An
+  old `ghst-trainer.ini` with a `[keys]` section or a `vehicle =` line loads without an error; those lines are ignored with
+  one log line. Settings > Hotkeys is gone.
+- **Spawn mode** (new; orange, test it in the game). The first row of the Vehicles tab: **In front** (default, as
+  before) or **Inside**: once the spawned vehicle is placed you are put in the driver's seat with the engine running,
+  no animation. It applies to every spawn list (Vehicles, Motorbikes, Boats, Aircraft). Boats: set on the open water
+  within 40 m, you at the helm. Aircraft: on the ground beside you, you in the pilot's seat, engine on (a plane that
+  can't float is still refused on water). Trailers and train cars always stay in front. Kept in the ini as
+  `spawn_mode = front|inside`; `spawnmode:` log lines. Clean spawned cars and Inside share one lookup of the spawned car.
+- **Ghost preview** (new; orange, test it in the game). Settings > Ghost preview, on by default, kept as
+  `ghost_preview = yes|no`. While a spawn-list row is highlighted and you stand still, a see-through (alpha 110),
+  frozen, collision-free, invincible, locked copy of that vehicle stands in front of you (6 m; boats 9 m, aircraft
+  14 m), side-on and never spinning; only one exists. It switches 0.3 s after the highlight settles; the model is
+  asked for in the background and given up after 5 s, never blocking a frame. It is deleted when you leave the list
+  or close the menu, get in a vehicle, die, a load, fade, cutscene or character switch starts, or you spawn (the real
+  vehicle is normal; Inside mode then puts you in it). The picture box (Settings > Previews) is unchanged.
+  The ghost is created directly with VIper's vehicle creation (`viper-rt` `create_vehicle`, GPL-3.0-or-later,
+  re-written) rather than the spawn path real vehicles use: the game's vehicle cheat keeps one cheat vehicle and
+  loads models synchronously, so a cheat-spawned ghost would have deleted the car you spawned last and could stall a
+  frame. Trains get no ghost. `ghost:` log lines.
+
 ## v0.5.2
 
 - **13 vehicle names corrected** (changed; green and orange). ScriptHook VI's name table gives some models another

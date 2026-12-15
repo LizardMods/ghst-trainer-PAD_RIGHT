@@ -29,11 +29,12 @@ listed there.
 ## viper-community/viper, GPL-3.0-or-later
 
 <https://github.com/viper-community/viper>. GHST Trainer copies VIper's trainer (`mods/examples/trainer`): its
-pages, rows, numbers (fast run 1.5, slow motion 0.3, boost 50 m/s, more power 50 %, 250 rounds) and hotkeys, moved
-off VIctory's keys. From `crates/viper-layout/src/game.rs`: the engine sites in `crates/leonida-sites/src/engine.rs`
+pages, rows, numbers (fast run 1.5, slow motion 0.3, boost 50 m/s, more power 50 %, 250 rounds) and hotkeys (moved
+off VIctory's keys; removed in v0.5.3). From `crates/viper-layout/src/game.rs`: the engine sites in `crates/leonida-sites/src/engine.rs`
 (names, addresses, bytes and the offsets used with them), the weather names and hashes, and the hashes and argument
 shapes of the script commands in `crates/ghst-trainer/src/game_actions/viper.rs`; from `crates/viper-rt/src/engine.rs`
-and `crates/viper/src/{game,vehicles,ped_state}.rs`: how each row is done (re-written here for this DLL's call
+and `crates/viper/src/{game,vehicles,ped_state}.rs`: how each row is done (v0.5.3's Ghost preview re-writes
+`create_vehicle` and the world insert of `add_entity_to_world_and_wake`, `crates/ghst-trainer/src/game_actions/ghost.rs`) (re-written here for this DLL's call
 path). Files with VIper's material say so in their header.
 
 ## kylepelham / El1xr, GPL-3.0
@@ -173,3 +174,32 @@ catalog model (`category_en`, all 24 classes), used as facts to group the Vehicl
 
 No GTA Wiki or game picture is in the repository or the release: the preview box reads pictures the player adds in
 `ghst-previews` beside the DLL (ignored by git).
+
+From v0.5.4, one more of worldsmith's methods, re-implemented in GHST's own code:
+- **My cars** (`crates/ghst-trainer/src/game_actions/kit/garage.rs`), after worldsmith's garage reader
+  (`core/src/garage.rs`, read in the fork Zyder99/worldsmith-prone-firing, commit `68bdaec`): the vehicle slots
+  `slotid_vehicle_0` to `39` in the player's inventory, the group and item layout, and the
+  `vehiclespec_<model>_base_spec_item` name. No worldsmith code is copied.
+
+## v0.5.4: Octane (MIT), Kerosene (MIT), kk-nice's PR #18
+
+See [THIRD_PARTY.md](THIRD_PARTY.md): Octane (Copyright (c) 2026 Nihtmaere) for the bank deposit and unlocks,
+Kerosene (Copyright (c) 2026 ACDevkit and the Kerosene contributors) for the fuel natives and part names, ViceHook
+for the part natives, and kk-nice's PR #18 for Teleport to waypoint with the vehicle. All re-written in Rust under
+their MIT notices (quoted in THIRD_PARTY.md).
+
+## v0.5.6: Kerosene (MIT), Traffic and Pedestrians off
+
+Traffic off and Pedestrians off stay off by holding the density natives every update, the ambient vehicle range and
+ambient ped density at 0, and sweeping the ambient cars and people near the player every 400 ms. The method is
+Kerosene's "Density None" (Copyright (c) 2026 ACDevkit and the Kerosene contributors, MIT; its change is akarakalp's
+pull request #111; see THIRD_PARTY.md), re-written in Rust in `crates/ghst-trainer/src/game_actions/population.rs`
+and `viper_port.rs`. ViceHook and VINCO (MIT) were read for the same rows; they only hold the density natives.
+Nothing was copied from any of them.
+
+## v0.5.5: Kerosene (MIT), character swap
+
+The order of the character swap (free the target, switch, reset the new character's flags, handle the old ped) follows
+Kerosene's `switchLead` (Copyright (c) 2026 ACDevkit and the Kerosene contributors, MIT; see THIRD_PARTY.md),
+re-written in Rust in `crates/ghst-trainer/src/game_actions/character_swap.rs`. Octane (MIT) and worldsmith by
+worldsmithh were read for the same part; nothing was copied from them.

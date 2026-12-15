@@ -31,13 +31,17 @@ pub mod font;
 pub mod gdi;
 #[cfg(windows)]
 mod gdiplus;
-pub mod hotkeys;
 pub mod input;
+pub mod kit;
 pub mod knobs;
 pub mod model;
+pub mod model_parts;
 pub mod paint;
+pub mod parts_data;
+pub mod speedo;
 pub mod peds;
 pub mod picture;
+pub mod sixm;
 #[cfg(windows)]
 mod poll;
 pub mod theme;
